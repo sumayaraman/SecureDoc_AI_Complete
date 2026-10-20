@@ -18,6 +18,8 @@ import {
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
+  Mail,
+  Check,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -49,6 +51,7 @@ export default function Upload() {
   const [items, setItems] = useState<UploadItem[]>([]);
   const [isDragging, setIsDragging] = useState(false);
   const [showItemsMap, setShowItemsMap] = useState<Record<string, boolean>>({});
+  const [copiedEmail, setCopiedEmail] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -300,7 +303,7 @@ export default function Upload() {
           ref={ref}
           type="file"
           multiple
-          accept="application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,application/csv,.xlsx,.xls,.csv"
+          accept="application/pdf,image/jpeg,image/png,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,application/csv,application/zip,application/x-zip-compressed,.xlsx,.xls,.csv,.zip"
           className="hidden"
           onChange={e => {
             handleFileSelection(e.target.files);
@@ -320,13 +323,47 @@ export default function Upload() {
         <p className="mt-4 font-bold text-slate-800 text-base">
           {isDragging ? 'Release to upload invoices' : 'Drop invoices here or browse'}
         </p>
-        <p className="mt-1 text-sm text-slate-500">Supports PDF, JPG, PNG, Excel (.xlsx, .xls) and CSV files up to 10 MB</p>
+        <p className="mt-1 text-sm text-slate-500">
+          Supports PDF, JPG, PNG, Excel (.xlsx, .xls), CSV, and ZIP batches up to 10 MB
+        </p>
 
         <button
           onClick={() => ref.current?.click()}
           className="mt-5 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 active:scale-95 transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
         >
           Choose files
+        </button>
+      </Card>
+
+      {/* Dedicated Email Intake Card */}
+      <Card className="mt-4 border border-indigo-100 bg-gradient-to-r from-indigo-50/70 via-purple-50/40 to-slate-50/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-600 text-white shadow-sm shrink-0">
+            <Mail size={20} />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-sm text-slate-900">Dedicated Inbound Email Intake</span>
+              <Badge tone="purple">AUTO-QUEUE</Badge>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Forward invoices or give vendors your inbox:{' '}
+              <span className="font-mono font-bold text-indigo-700 bg-white border border-indigo-200/80 px-1.5 py-0.5 rounded">
+                invoices@securedoc.ai
+              </span>
+            </p>
+          </div>
+        </div>
+        <button
+          onClick={() => {
+            navigator.clipboard.writeText('invoices@securedoc.ai');
+            setCopiedEmail(true);
+            setTimeout(() => setCopiedEmail(false), 2000);
+          }}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 transition shadow-sm shrink-0"
+        >
+          {copiedEmail ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+          {copiedEmail ? 'Copied' : 'Copy Email'}
         </button>
       </Card>
 

@@ -67,7 +67,13 @@ def extract_text(path:str,mime:str,filename:str='')->str:
     if mime == 'application/pdf' or ext == '.pdf':
         try:
             import fitz
-            doc=fitz.open(path); text='\n'.join(page.get_text() for page in doc)
+            doc = fitz.open(path)
+            pages_text = []
+            for idx, page in enumerate(doc, 1):
+                p_text = page.get_text()
+                if p_text.strip():
+                    pages_text.append(f"--- [PAGE {idx} OF {len(doc)}] ---\n{p_text}")
+            text = '\n\n'.join(pages_text)
             if text.strip(): return text
             # OCR scanned PDF pages when pytesseract + poppler-like rendering is available.
             return ocr_image_document(path, is_pdf=True)
@@ -98,8 +104,15 @@ def ocr_image_document(path:str,is_pdf:bool=False)->str:
 
 def money(text:str, labels:list[str]):
     for label in labels:
-        m=re.search(rf'\b{re.escape(label)}\b\s*[:#|–-]?\s*(?:৳|BDT|USD|\$)?\s*([0-9][0-9,]*(?:\.\d+)?)',text,re.I)
-        if m:return float(m.group(1).replace(',',''))
+        # Search for money with currency symbol or label prefix
+        matches = list(re.finditer(rf'\b{re.escape(label)}\b\s*[:#|–-]?\s*(?:৳|BDT|USD|\$|EUR|€)?\s*([0-9][0-9,]*(?:\.\d+)?)', text, re.I))
+        if matches:
+            # Pick the last occurrence (especially in multi-page documents where grand total is on final page)
+            last_match = matches[-1]
+            try:
+                return float(last_match.group(1).replace(',', ''))
+            except Exception:
+                pass
     return 0.0
 
 def classify_document(text: str, filename: str) -> dict:
@@ -134,31 +147,80 @@ def classify_document(text: str, filename: str) -> dict:
 
 def extract_simple_items(lines: list[str]) -> list[dict]:
     items = []
-    pattern_space = re.compile(
-        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,60}?)\s+(\d+(?:\.\d+)?)\s+(?:৳|BDT|USD|\$)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s+(?:৳|BDT|USD|\$)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
+    # Patterns for table rows across single-page and multi-page documents
+    pattern_space_desc_first = re.compile(
+        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\s+(\d+(?:\.\d+)?)\s+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
+        re.I
+    )
+    pattern_space_qty_first = re.compile(
+        r'^\s*(\d+(?:\.\d+)?)\s+([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\s+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
         re.I
     )
     pattern_pipe = re.compile(
-        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,60}?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(?:৳|BDT|USD|\$)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*\|\s*(?:৳|BDT|USD|\$)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
+        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*\|\s*(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
         re.I
     )
+    pattern_tab = re.compile(
+        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\t+(\d+(?:\.\d+)?)\t+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\t+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
+        re.I
+    )
+
+    # Multi-page break headers & footer artifacts to ignore
+    page_break_signals = [
+        '--- [page', 'page carried forward', 'carried forward', 'brought forward',
+        'continued on next page', 'continued from previous', 'subtotal carried',
+        'sub-total carried', 'subtotal b/f', 'subtotal c/f', 'balance forward',
+        'page of', 'page 1', 'page 2', 'page 3', 'page 4', 'page 5'
+    ]
+
+    header_signals = ['description', 'unit price', 'unit cost', 'subtotal', 'grand total', 'tax amount', 'rate', 'line total', 'ext amount']
+
     for line in lines:
-        m = pattern_pipe.match(line) or pattern_space.match(line)
-        if m:
+        line_clean = line.strip()
+        lower_line = line_clean.lower()
+
+        # Skip multi-page separation markers and page-break running subtotals
+        if any(sig in lower_line for sig in page_break_signals):
+            continue
+
+        # Try match pipe, tab, or space delimited columns
+        m_pipe = pattern_pipe.match(line_clean)
+        m_tab = pattern_tab.match(line_clean)
+        m_space_desc = pattern_space_desc_first.match(line_clean)
+        m_space_qty = pattern_space_qty_first.match(line_clean)
+
+        if m_pipe or m_tab or m_space_desc:
+            m = m_pipe or m_tab or m_space_desc
             desc = m.group(1).strip()
-            if any(h in desc.lower() for h in ['description', 'unit price', 'subtotal', 'grand total', 'tax']):
+            # Skip if this is a repeated table header across pages
+            if sum(1 for h in header_signals if h in desc.lower()) >= 2:
+                continue
+            if any(h in desc.lower() for h in ['description', 'item particulars', 'subtotal', 'grand total', 'total amount']):
                 continue
             qty = float(m.group(2))
             price = float(m.group(3).replace(',', ''))
             tot = float(m.group(4).replace(',', ''))
             if qty > 0 and (price > 0 or tot > 0):
                 items.append({'description': desc, 'quantity': qty, 'unit_price': price, 'total': tot})
+        elif m_space_qty:
+            qty = float(m_space_qty.group(1))
+            desc = m_space_qty.group(2).strip()
+            if sum(1 for h in header_signals if h in desc.lower()) >= 2:
+                continue
+            if any(h in desc.lower() for h in ['description', 'item particulars', 'subtotal', 'grand total']):
+                continue
+            price = float(m_space_qty.group(3).replace(',', ''))
+            tot = float(m_space_qty.group(4).replace(',', ''))
+            if qty > 0 and (price > 0 or tot > 0):
+                items.append({'description': desc, 'quantity': qty, 'unit_price': price, 'total': tot})
     return items
 
 def parse_invoice(text:str,filename:str)->dict:
     clean=' '.join(text.split()); lines=[x.strip() for x in text.splitlines() if x.strip()]
+    
+    # 1. Vendor Extraction (Top of document / Page 1)
     vendor=''
-    for line in lines:
+    for line in lines[:25]:
         m=re.search(r'^(?:vendor|supplier|seller|from)\s*[:#|–-]\s*([^|#\n]+)$',line,re.I)
         if m:
             vendor=m.group(1).strip()
@@ -167,12 +229,14 @@ def parse_invoice(text:str,filename:str)->dict:
         m=re.search(r'(?:vendor|supplier|seller|from)\s*[:#|–-]\s*([A-Za-z0-9 &.,_-]{2,80})',clean,re.I)
         if m: vendor=m.group(1).strip()
     if not vendor:
-        for line in lines[:5]:
-            if not any(h in line.lower() for h in ['invoice', 'sheet', 'date', 'total', 'bill to', 'tax']):
+        for line in lines[:10]:
+            if not any(h in line.lower() for h in ['invoice', 'sheet', 'date', 'total', 'bill to', 'tax', 'page', '---']):
                 vendor=line.split('|')[0].strip()[:120]
-                break
+                if vendor and len(vendor) > 2:
+                    break
     if not vendor: vendor=lines[0][:120] if lines else 'Unknown Vendor'
 
+    # 2. Invoice Number Extraction
     num=''
     m=re.search(r'invoice\s*(?:number|no\.?|#)\s*[:#|–-]?\s*([A-Za-z0-9/_-]{2,})',clean,re.I)
     if m:
@@ -181,6 +245,7 @@ def parse_invoice(text:str,filename:str)->dict:
         m=re.search(r'invoice\s*[:#|–-]\s*([A-Za-z0-9/_-]{2,})',clean,re.I)
         if m: num=m.group(1).strip()
 
+    # 3. Invoice Date & Due Date
     date=''
     m=re.search(r'(?:invoice\s*date|date)\s*[:#|–-]?\s*(\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4})',clean,re.I)
     if m:date=m.group(1)
@@ -189,11 +254,33 @@ def parse_invoice(text:str,filename:str)->dict:
     m=re.search(r'(?:due\s*date)\s*[:#|–-]?\s*(\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4})',clean,re.I)
     if m:due_date=m.group(1)
 
-    currency='BDT' if re.search(r'৳|\bBDT\b',clean,re.I) else 'USD' if re.search(r'\$|\bUSD\b',clean,re.I) else 'BDT'
-    subtotal=money(clean,['subtotal','sub total']); discount=money(clean,['discount']); tax=money(clean,['tax','vat']); total=money(clean,['grand total','total amount','total due','total'])
+    currency='BDT' if re.search(r'৳|\bBDT\b',clean,re.I) else 'USD' if re.search(r'\$|\bUSD\b',clean,re.I) else 'EUR' if re.search(r'€|\bEUR\b',clean,re.I) else 'BDT'
+    
+    # 4. Extract Multi-Page Line Items
     items = extract_simple_items(lines)
+    
+    # 5. Extract Totals (with Multi-Page Final Summary Priority)
+    subtotal=money(clean,['final subtotal','grand subtotal','subtotal','sub total'])
+    discount=money(clean,['discount'])
+    tax=money(clean,['tax','vat','gst'])
+    total=money(clean,['grand total','total amount','total due','net payable','balance due','total'])
+    
     if items and subtotal == 0:
         subtotal = sum(i['total'] for i in items)
-    if total==0 and subtotal: total=subtotal-discount+tax
-    confidence = 85.0 if (vendor and total > 0 and num) else 70.0 if (total > 0) else 50.0
-    return {'vendor_name':vendor,'invoice_number':num or filename.rsplit('.',1)[0],'invoice_date':date or datetime.utcnow().date().isoformat(),'due_date':due_date,'subtotal':subtotal,'discount':discount,'tax':tax,'total':total,'currency':currency,'items':items,'confidence':confidence}
+    if total==0 and subtotal:
+        total=subtotal-discount+tax
+        
+    confidence = 88.0 if (vendor and total > 0 and num) else 75.0 if (total > 0) else 50.0
+    return {
+        'vendor_name': vendor,
+        'invoice_number': num or filename.rsplit('.',1)[0],
+        'invoice_date': date or datetime.utcnow().date().isoformat(),
+        'due_date': due_date,
+        'subtotal': subtotal,
+        'discount': discount,
+        'tax': tax,
+        'total': total,
+        'currency': currency,
+        'items': items,
+        'confidence': confidence
+    }

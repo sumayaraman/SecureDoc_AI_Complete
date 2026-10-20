@@ -119,3 +119,61 @@ class AIQuery(Base):
     question: Mapped[str]=mapped_column(Text)
     answer: Mapped[str]=mapped_column(Text)
     created_at: Mapped[datetime]=mapped_column(DateTime,default=datetime.utcnow)
+
+class ERPSync(Base):
+    __tablename__ = 'erp_syncs'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey('invoices.id', ondelete='CASCADE'), index=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey('organizations.id'), index=True)
+    system: Mapped[str] = mapped_column(String(40))  # 'quickbooks', 'xero', 'sap', 'netsuite'
+    status: Mapped[str] = mapped_column(String(30), default='SUCCESS')  # 'SUCCESS', 'FAILED', 'PENDING'
+    reference_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    payload: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class WebhookEndpoint(Base):
+    __tablename__ = 'webhook_endpoints'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey('organizations.id'), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    url: Mapped[str] = mapped_column(String(500))
+    erp_system: Mapped[str] = mapped_column(String(40), default='custom')  # 'quickbooks', 'xero', 'sap', 'netsuite', 'custom'
+    secret: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    auto_sync: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class InvoiceWorkflow(Base):
+    __tablename__ = 'invoice_workflows'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey('invoices.id', ondelete='CASCADE'), unique=True, index=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey('organizations.id'), index=True)
+    approval_tier: Mapped[str] = mapped_column(String(50), default='STANDARD')  # 'AUTO_APPROVED', 'STANDARD', 'MANAGER_REQUIRED'
+    auto_approved: Mapped[bool] = mapped_column(Boolean, default=False)
+    requires_manager: Mapped[bool] = mapped_column(Boolean, default=False)
+    threshold_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+class InvoiceAnomaly(Base):
+    __tablename__ = 'invoice_anomalies'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey('invoices.id', ondelete='CASCADE'), index=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey('organizations.id'), index=True)
+    anomaly_type: Mapped[str] = mapped_column(String(60))  # 'PRICE_INCREASE', 'NEW_BANK_ACCOUNT', 'SUSPICIOUS_VENDOR', 'HIGH_VALUE'
+    severity: Mapped[str] = mapped_column(String(20), default='WARNING')  # 'INFO', 'WARNING', 'CRITICAL'
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+class VendorKnownDetail(Base):
+    __tablename__ = 'vendor_known_details'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    organization_id: Mapped[int] = mapped_column(ForeignKey('organizations.id'), index=True)
+    vendor_name: Mapped[str] = mapped_column(String(200), index=True)
+    bank_account: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    iban: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    routing_number: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    last_seen: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
