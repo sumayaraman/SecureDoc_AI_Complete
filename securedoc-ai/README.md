@@ -181,7 +181,7 @@ Results are written to [eval/REPORT.md](eval/REPORT.md) (baseline pre-OCR report
 - **Assistant Endpoint Is Keyword-Based, Not RAG:** `/api/assistant/query` (`/assistant`) routes queries via SQL summaries and keyword matching rather than RAG over `document_embeddings`.
 - **Auth Uses HMAC Tokens, Not `PyJWT`:** `app/security/auth.py` signs compact HMAC-SHA256 base64 tokens rather than standard `PyJWT` tokens despite `PyJWT` appearing in `requirements.txt`.
 - **In-Process Rate Limiter & Background Worker:** Rate limiting uses process-local memory and background jobs execute via FastAPI `BackgroundTasks` rather than a distributed queue.
-- **Scale:** A 1000-page PDF stress test was not run; page-by-page processing was verified only on small multi-page fixtures; `MAX_UPLOAD_MB` (default `50`) must be raised for very large files.
+- **Scale:** A 1000-page **digital text** PDF (`0.52 MB`, `2000` line items) was verified end-to-end via `eval/stress_test.py` (`AI_PROVIDER=rules`: `3.52 s`, `283.95 pages/sec`, `135.18 MB` peak RSS, `/health` max `188.73 ms`, final status `NEEDS_REVIEW`). A **1000-page scanned PDF (OCR on every page) was not tested** and would be substantially slower and more CPU/memory-intensive. `MAX_UPLOAD_MB` (default `50`) must still be raised for files over `50 MB`.
 
 ---
 

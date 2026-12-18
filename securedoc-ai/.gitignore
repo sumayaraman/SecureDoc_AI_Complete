@@ -13,3 +13,4 @@ backend/*.db
 *.db
 backend/storage/*
 storage/
+eval/stress/

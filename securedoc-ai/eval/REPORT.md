@@ -68,7 +68,20 @@
   - `eval/REPORT.md` LLM run (`2026-12-18`): `AI_PROVIDER=openai_compatible` (`AI_MODEL=gemini-3.5-flash-lite`) + `Tesseract OCR 5.4.0` + `all-MiniLM-L6-v2`. Note: `3` of `17` LLM calls fell back to `rules_fallback` (`pdf_clean_10.pdf`, `scan_noisy_03.png`, `scan_multiframe_02.tiff`) and `3` PDFs (`pdf_multipage_01.pdf`, `pdf_multipage_02.pdf`, `pdf_mismatch_01.pdf`) logged a Windows PyTorch `DefaultCPUAllocator: not enough memory` error during post-extraction embedding indexing.
 - **Tesseract Required for OCR:** Image/TIFF and scanned-PDF OCR require the `tesseract` binary; without it on the host, OCR documents explicitly return `FAILED`.
 - **Assistant & Auth Scope Notes:** `/api/assistant/query` uses keyword/SQL routing rather than RAG over `document_embeddings`; authentication (`app/security/auth.py`) uses custom HMAC-SHA256 base64 tokens rather than `PyJWT`.
-- **Scale:** A 1000-page PDF stress test was not run; page-by-page processing was verified only on small multi-page fixtures; `MAX_UPLOAD_MB` (default `50`) must be raised for very large files.
+- **Scale:** A 1000-page **digital text** PDF (`0.52 MB`, `2000` line items) was verified end-to-end through `eval/stress_test.py` (`AI_PROVIDER=rules`: `3.52 s`, `283.95 pages/sec`, `135.18 MB` peak RSS, `/health` max `188.73 ms`, final status `NEEDS_REVIEW`). A **1000-page scanned PDF (OCR on every page) was not tested** and would be substantially slower and more CPU/memory-intensive. `MAX_UPLOAD_MB` (default `50`) must be raised for files exceeding `50 MB`.
+
+## Scale test (1000 pages)
+
+Executed on `2026-12-18` via [eval/stress_test.py](stress_test.py) (`AI_PROVIDER=rules`) against a live `uvicorn` backend subprocess with a freshly generated 1000-page digital ReportLab invoice PDF (`eval/stress/stress_1000p.pdf`, gitignored).
+
+- **Machine Specs:** `11th Gen Intel(R) Core(TM) i3-1125G4 @ 2.00GHz` (`4` cores / `8` logical CPUs), `7.75 GB` total RAM (`0.42 GB` available after run)
+- **Generated PDF:** `1,000` digital text pages (`548,208 bytes` / `0.52 MB`, under default `MAX_UPLOAD_MB=50` so the limit was not raised)
+- **Total Upload + Background Processing Time:** `3.52 s` (**`283.95 pages/sec`**)
+- **Server Memory (`psutil` RSS):** baseline `97.7 MB`, peak **`135.18 MB`**
+- **Final Outcome:** `final_status = NEEDS_REVIEW`, `final_stage = COMPLETED`, `invoice_number = INV-SCALE-1000`, `extracted_total = 22000.0`, `extracted_items_count = 2000`, `error = null`
+- **API Responsiveness (`GET /health` every `1s` during processing):** `4` checks, `0` failures, max latency **`188.73 ms`**, `p95 = 188.73 ms`, `mean = 70.28 ms`
+
+*Note: These 1000 pages contained digital text only; a 1000-page scanned PDF requiring Tesseract OCR per page was not tested. With only ~`0.42 GB` free host RAM after the run, `search_service` stayed within `135.18 MB` RSS.*
 
 ## Rules vs. LLM Comparison (`2026-12-18`)
 
