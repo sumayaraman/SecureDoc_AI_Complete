@@ -168,11 +168,14 @@ Results are written to [eval/REPORT.md](eval/REPORT.md) (baseline pre-OCR report
 
 ## Known Limitations
 
-- **Tesseract Binary & Synthetic Tiny-Font Scans**: OCR succeeds end-to-end when `tesseract` is available (`TESSERACT_CMD` or `PATH`), raising evaluation success from 76.7% to 96.7%; if absent on a deployment host, scanned PNG/TIFF uploads fail explicitly with `FAILED`. Low-resolution rotated synthetic bitmap images (`scan_noisy_01.png`, `scan_noisy_02.png`, `scan_single_01.tiff`) produced degraded OCR text and were classified `UNSUPPORTED` rather than processed with fabricated values.
-- **Rule-Based Fallback Accuracy on Arbitrary Layouts**: Without an external OpenAI-compatible or Ollama LLM configured (`AI_PROVIDER=rules`), extraction depends on labeled/tabular heuristics. Unlabeled free-form prose invoices may miss fields or yield false positives (`supplier_name` accuracy in the synthetic eval was `21/25 = 84.0%` when headers were absent).
-- **Compact Token Signing**: `app/security/auth.py` currently uses HMAC-SHA256 base64 tokens rather than standard RS256/HS256 `PyJWT` tokens despite `PyJWT` being listed in `requirements.txt`.
-- **In-Process Rate Limiter & Background Worker**: Rate limiting uses process-local memory and background jobs execute via FastAPI `BackgroundTasks` rather than a distributed queue.
-- **Rule-Based AI Assistant Page**: `/api/assistant/query` (`/assistant`) responds via SQL summary queries and keyword routing rather than full RAG over `document_embeddings`.
+- **Synthetic & Small Evaluation Dataset (30 docs):** All 30 test documents in `eval/` are programmatically generated synthetic fixtures (ReportLab PDFs, Pillow PNG/TIFF, OpenPyXL XLSX, XLWT XLS, CSV); real-world noisy vendor layouts and handwriting are not represented.
+- **Why 3 Tiny-Bitmap Scans Became `UNSUPPORTED`:** Under real Tesseract OCR, `scan_noisy_01.png`, `scan_noisy_02.png`, and `scan_single_01.tiff` (rendered with Pillow's tiny default bitmap font plus rotation/Gaussian blur) produced heavily degraded OCR strings lacking enough intact invoice keywords for `classify_document()`, so they were conservatively rejected as `UNSUPPORTED` rather than fabricating fields (`scan_noisy_03.png`, `scan_noisy_04.png`, and `scan_multiframe_02.tiff` extracted partial invoice data and routed to `NEEDS_REVIEW`).
+- **Status Exact Match Is `80.0%`, Not `96.7%`:** `96.7%` (`29/30`) measures only the non-`FAILED` processing success rate (up from `76.7%` / `23/30` before Tesseract). The expected-status exact-match rate (`actual_status == expected_status`) is `80.0%` (`24/30`) in both runs.
+- **Provider & Model Used per Run:** Both `eval/REPORT_before_ocr.md` (pre-Tesseract) and `eval/REPORT.md` (with `Tesseract OCR 5.4.0`) ran with `AI_PROVIDER=rules` (deterministic regex and spreadsheet rules, no live LLM key configured; `supplier_name` was `21/25 = 84.0%` post-OCR vs `21/28 = 75.0%` pre-OCR), plus `sentence-transformers` (`all-MiniLM-L6-v2`) for semantic search embeddings.
+- **Tesseract OCR System Dependency:** Live OCR for scanned PDFs, PNG, JPG, and TIFF files requires the `tesseract` binary (`TESSERACT_CMD`, `PATH`, or default Windows install folders); without it, scanned documents explicitly return `FAILED`.
+- **Assistant Endpoint Is Keyword-Based, Not RAG:** `/api/assistant/query` (`/assistant`) routes queries via SQL summaries and keyword matching rather than RAG over `document_embeddings`.
+- **Auth Uses HMAC Tokens, Not `PyJWT`:** `app/security/auth.py` signs compact HMAC-SHA256 base64 tokens rather than standard `PyJWT` tokens despite `PyJWT` appearing in `requirements.txt`.
+- **In-Process Rate Limiter & Background Worker:** Rate limiting uses process-local memory and background jobs execute via FastAPI `BackgroundTasks` rather than a distributed queue.
 
 ---
 

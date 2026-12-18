@@ -58,10 +58,13 @@
 | `corrupt_01.pdf` | corrupted | FAILED | FAILED | 36.89 | Unable to open PDF file (corrupted or encrypted). |
 | `monitoring_non_invoice.xlsx` | non_invoice | UNSUPPORTED | UNSUPPORTED | 55.29 | This spreadsheet could be opened successfully, but we couldn't identify it as an invoice. |
 
-## Honest Limitations
-- **Synthetic Dataset:** All 30 test invoices were programmatically generated (ReportLab PDFs, Pillow PNG/TIFF, OpenPyXL XLSX, XLWT XLS, CSV); real-world noisy vendor layouts and handwritten scans will exhibit lower accuracy.
-- **Small Sample Size:** 30 files validate core pipeline mechanics and regression checks, not statistical generalization across thousands of real vendor templates.
-- **Provider & OCR Environment:** Evaluated with `AI_PROVIDER=rules` (deterministic regex/spreadsheet rules when no external LLM key is set). Image/TIFF OCR requires the system `tesseract` binary; if missing on the host, scanned PNG/TIFF documents fail explicitly with `FAILED` rather than silently succeeding.
+## Known Limitations
+- **Synthetic & Small Dataset (30 docs):** All 30 test documents were programmatically generated synthetic fixtures (ReportLab PDFs, Pillow PNG/TIFF, OpenPyXL XLSX, XLWT XLS, CSV); real-world noisy vendor layouts and handwritten scans are not tested here.
+- **Why 3 Tiny-Bitmap Scans Became `UNSUPPORTED`:** Under real Tesseract OCR, `scan_noisy_01.png`, `scan_noisy_02.png`, and `scan_single_01.tiff` (rendered with Pillow's tiny default bitmap font plus rotation/blur) yielded degraded OCR strings lacking enough intact invoice keywords for `classify_document()`, so they were conservatively rejected as `UNSUPPORTED` rather than processed with fabricated fields.
+- **Status Exact Match Is `80.0%` (`24/30`), Not `96.7%`:** `96.7%` (`29/30`) is strictly the non-`FAILED` processing success rate (vs. `76.7%` / `23/30` before Tesseract). The expected-status exact-match rate is `80.0%` (`24/30`) for both runs.
+- **Provider & Model Used per Run:** Both `eval/REPORT_before_ocr.md` and `eval/REPORT.md` used `AI_PROVIDER=rules` (regex + spreadsheet heuristics; no live LLM API key configured) alongside `all-MiniLM-L6-v2` embeddings for indexing; `eval/REPORT.md` added `Tesseract OCR 5.4.0` (`TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe`).
+- **Tesseract Required for OCR:** Image/TIFF and scanned-PDF OCR require the `tesseract` binary; without it on the host, OCR documents explicitly return `FAILED`.
+- **Assistant & Auth Scope Notes:** `/api/assistant/query` uses keyword/SQL routing rather than RAG over `document_embeddings`; authentication (`app/security/auth.py`) uses custom HMAC-SHA256 base64 tokens rather than `PyJWT`.
 
 ## Before vs After Real Tesseract OCR Comparison
 
