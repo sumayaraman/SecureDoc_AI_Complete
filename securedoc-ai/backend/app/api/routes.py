@@ -11,7 +11,7 @@ from app.database.db import get_db, SessionLocal
 from app.models.entities import *
 from app.security.auth import hash_password, verify_password, make_token, current_context, require_role
 from app.services.ai import AIService
-from app.services.extractor import extract_text, classify_document, CorruptedFileError
+from app.services.extractor import extract_text, classify_document, CorruptedFileError, sanitize_error_message
 from app.services.excel_service import extract_excel_invoice_data
 from app.services.validation import validate_invoice, cross_verify_invoices
 from app.services.search_service import reindex_document, keyword_search, semantic_search
@@ -577,10 +577,11 @@ async def execute_document_pipeline(doc_id: int, job_id: int, user_id: int, db: 
         db.rollback()
         doc = db.get(Document, doc_id)
         job = db.get(ProcessingJob, job_id)
+        safe_msg = sanitize_error_message(e, 'Unable to read uploaded file.')
         doc.status = 'FAILED'
-        job.error_message = str(e)[:500]
+        job.error_message = safe_msg
         job.completed_at = datetime.utcnow()
-        record_history(db, doc.id, job.id, 'FAILED', 'FILE_VALIDATION', 100, str(e)[:200])
+        record_history(db, doc.id, job.id, 'FAILED', 'FILE_VALIDATION', 100, safe_msg)
         return {
             'status': 'FAILED',
             'document_id': doc.id,
@@ -588,17 +589,18 @@ async def execute_document_pipeline(doc_id: int, job_id: int, user_id: int, db: 
             'id': doc.id,
             'filename': doc.filename,
             'document_type': 'corrupted',
-            'message': str(e)[:200],
-            'error': str(e)[:200]
+            'message': safe_msg,
+            'error': safe_msg
         }
     except Exception as e:
         db.rollback()
         doc = db.get(Document, doc_id)
         job = db.get(ProcessingJob, job_id)
+        safe_msg = sanitize_error_message(e, "We couldn't process this document.")
         doc.status = 'FAILED'
-        job.error_message = str(e)[:500]
+        job.error_message = safe_msg
         job.completed_at = datetime.utcnow()
-        record_history(db, doc.id, job.id, 'FAILED', 'FAILED', 100, str(e)[:200])
+        record_history(db, doc.id, job.id, 'FAILED', 'FAILED', 100, safe_msg)
         return {
             'status': 'FAILED',
             'document_id': doc.id,
@@ -607,7 +609,7 @@ async def execute_document_pipeline(doc_id: int, job_id: int, user_id: int, db: 
             'filename': doc.filename,
             'document_type': 'unsupported',
             'message': "We couldn't process this document.",
-            'error': str(e)[:200]
+            'error': safe_msg
         }
 
 
@@ -721,7 +723,7 @@ async def upload(
             raise
         except Exception as e:
             saved_path.unlink(missing_ok=True)
-            raise HTTPException(400, f'Invalid or corrupted ZIP archive: {str(e)[:150]}')
+            raise HTTPException(400, f'Invalid or corrupted ZIP archive: {sanitize_error_message(e, "corrupted archive")[:150]}')
 
     # SINGLE DOCUMENT: queue and return immediately
     doc, job = create_queued_document(
@@ -843,7 +845,7 @@ async def email_inbound(
             res = await execute_document_pipeline(doc.id, job.id, user_id, db)
             processed_items.append(res)
         except Exception as e:
-            processed_items.append({'filename': att.filename, 'status': 'FAILED', 'error': str(e)[:200]})
+            processed_items.append({'filename': att.filename, 'status': 'FAILED', 'error': sanitize_error_message(e, 'Attachment processing failed.')})
 
     audit(db, org.id, user_id, 'EMAIL_INBOUND', f'sender:{payload.sender}, count:{len(processed_items)}')
     return {

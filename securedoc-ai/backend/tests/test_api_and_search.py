@@ -111,3 +111,40 @@ def test_security_auth_tenant_isolation_and_bad_uploads(client, auth_headers, se
         json={'sender': 'x@y.com', 'recipient': 'invoices+org1@securedoc.ai', 'attachments': []},
     )
     assert bad_email.status_code == 401
+
+
+def test_error_sanitization_hides_paths_and_tracebacks(client, auth_headers):
+    """Job notes and API error responses must never leak filesystem paths or Python tracebacks."""
+    from unittest.mock import patch
+    from app.services.extractor import sanitize_error_message
+
+    assert 'C:\\' not in sanitize_error_message(r"Failed opening C:\Users\secret\file.pdf")
+    assert '/app/secret' not in sanitize_error_message("Error at /app/secret/storage/doc.pdf")
+    tb_res = sanitize_error_message('Traceback (most recent call last):\n  File "/app/main.py", line 10\nRuntimeError: boom')
+    assert 'Traceback' not in tb_res and '/app/main.py' not in tb_res
+
+    # Corrupted PDF upload must fail without leaking temp directory paths
+    up_bad = client.post(
+        '/api/documents/upload',
+        headers=auth_headers,
+        files={'file': ('leak_check.pdf', b'%PDF-1.4\n%%corrupt', 'application/pdf')},
+    ).json()
+    st_bad = client.get(f"/api/documents/{up_bad['document_id']}/status", headers=auth_headers).json()
+    assert st_bad['status'] == 'FAILED'
+    err_blob = f"{st_bad.get('error') or ''} {st_bad.get('history')}"
+    assert 'AppData' not in err_blob and 'Temp' not in err_blob and 'C:\\' not in err_blob and 'G:\\' not in err_blob
+
+    # Unexpected internal traceback with POSIX/Windows paths is sanitized on job status & history
+    with patch(
+        'app.api.routes.extract_text',
+        side_effect=RuntimeError(r'Traceback (most recent call last): File "C:\secret\app.py", line 42'),
+    ):
+        up_exc = client.post(
+            '/api/documents/upload',
+            headers=auth_headers,
+            files={'file': ('crash.pdf', make_pdf_bytes([['Invoice #: ERR-1']]), 'application/pdf')},
+        ).json()
+    job_st = client.get(f"/api/processing-jobs/{up_exc['processing_job_id']}", headers=auth_headers).json()
+    assert job_st['status'] == 'FAILED'
+    job_blob = f"{job_st.get('error') or ''} {job_st.get('history')}"
+    assert 'Traceback' not in job_blob and r'C:\secret' not in job_blob

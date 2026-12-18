@@ -7,6 +7,24 @@ class CorruptedFileError(Exception):
     """Raised when an uploaded PDF, image, or spreadsheet cannot be decoded."""
 
 
+def sanitize_error_message(raw: Any, fallback: str = "We couldn't process this document.") -> str:
+    """Strip filesystem paths, internal temp locations, and Python tracebacks from error messages."""
+    text = str(raw or '').strip()
+    if not text:
+        return fallback
+    if 'Traceback (most recent call last):' in text or re.search(r'File\s+"[^"]+",\s+line\s+\d+', text):
+        return fallback
+    # Strip "Failed to open file '...'" tail emitted by PyMuPDF
+    text = re.sub(r":?\s*Failed to open file\s+['\"][^'\"]+['\"].*", '', text, flags=re.I)
+    # Redact Windows drive paths, UNC paths, and multi-segment POSIX paths
+    text = re.sub(r'[A-Za-z]:\\[^\s\'"\)\],;]+', '[file]', text)
+    text = re.sub(r'[A-Za-z]:/[^\s\'"\)\],;]+', '[file]', text)
+    text = re.sub(r'\\\\[^\s\'"\)\],;]+', '[file]', text)
+    text = re.sub(r'(^|[\s\'":(=])(/(?:[\w.-]+/)+[\w.-]*)', r'\1[file]', text)
+    text = ' '.join(text.split())
+    return text[:240] or fallback
+
+
 def preprocess_image_for_ocr(img: Any) -> Any:
     """Apply grayscale conversion, auto-contrast enhancement, deskewing, and Otsu thresholding."""
     import numpy as np
@@ -100,7 +118,7 @@ def extract_text_from_image(path: str) -> str:
     try:
         img = Image.open(path)
     except (UnidentifiedImageError, OSError, Exception) as exc:
-        raise CorruptedFileError(f"Unable to read image file: {str(exc)[:120]}") from exc
+        raise CorruptedFileError("Unable to read image file (corrupted or unsupported image data).") from exc
 
     chunks: list[str] = []
     try:
@@ -113,9 +131,9 @@ def extract_text_from_image(path: str) -> str:
     except CorruptedFileError:
         raise
     except OSError as exc:
-        raise CorruptedFileError(f"Corrupted image frame: {str(exc)[:120]}") from exc
+        raise CorruptedFileError(f"Corrupted image frame: {sanitize_error_message(exc, 'invalid image stream')[:120]}") from exc
     except Exception as exc:
-        raise RuntimeError(f"OCR processing failed: {str(exc)[:160]}") from exc
+        raise RuntimeError(f"OCR processing failed: {sanitize_error_message(exc, 'OCR engine error')[:160]}") from exc
     finally:
         img.close()
 
@@ -130,7 +148,7 @@ def extract_text_from_pdf(path: str) -> str:
     try:
         doc = fitz.open(path)
     except Exception as exc:
-        raise CorruptedFileError(f"Unable to open PDF file (corrupted or encrypted): {str(exc)[:120]}") from exc
+        raise CorruptedFileError("Unable to open PDF file (corrupted or encrypted).") from exc
 
     if len(doc) == 0:
         doc.close()
@@ -155,11 +173,11 @@ def extract_text_from_pdf(path: str) -> str:
                     if ocr_text.strip():
                         pages_text.append(f"--- [PAGE {idx + 1} OF {total_pages} (OCR)] ---\n{ocr_text}")
                 except Exception as exc:
-                    ocr_failures.append(str(exc)[:100])
+                    ocr_failures.append(sanitize_error_message(exc, 'OCR engine error')[:100])
                 finally:
                     pix = None
     except Exception as exc:
-        raise CorruptedFileError(f"PDF page decoding failed: {str(exc)[:120]}") from exc
+        raise CorruptedFileError(f"PDF page decoding failed: {sanitize_error_message(exc, 'unreadable PDF stream')[:120]}") from exc
     finally:
         doc.close()
 

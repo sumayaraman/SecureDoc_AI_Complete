@@ -132,7 +132,18 @@ cd securedoc-ai/backend
 .\.venv\Scripts\python.exe ..\eval\run_eval.py
 ```
 
-Results are written to [eval/REPORT.md](eval/REPORT.md).
+Results are written to [eval/REPORT.md](eval/REPORT.md) (baseline pre-OCR report archived at [eval/REPORT_before_ocr.md](eval/REPORT_before_ocr.md)).
+
+### Latest Measured Results (Tesseract 5.4.0 + `AI_PROVIDER=rules`)
+
+- **Automated Backend Suite (`pytest -v`)**: `14 passed` (69.48s; unit OCR/LLM calls mocked where appropriate)
+- **Production Frontend Build (`npm run build`)**: `0` errors across all 16 Next.js routes
+- **30-Document Synthetic Evaluation (`eval/run_eval.py`)**:
+  - **Success Rate (non-`FAILED`)**: `96.7%` (`29/30`; baseline before OCR was `76.7%` / `23/30`)
+  - **Failure Rate (`FAILED`)**: `3.3%` (`1/30` — intentional `corrupt_01.pdf`)
+  - **Expected Status Match Rate**: `80.0%` (`24/30`)
+  - **Latency**: `p50 = 122.84 ms`, `p95 = 455.29 ms`, `mean = 854.51 ms`
+  - **Field Accuracy (`n=25` non-`UNSUPPORTED` invoices)**: `customer_name` `100.0%`, `currency` `100.0%`, `invoice_date` `92.0%`, `tax` `92.0%`, `invoice_number` `88.0%`, `subtotal` `88.0%`, `total` `88.0%`, `line_item_count_match` `88.0%`, `supplier_name` `84.0%` (`21/25`)
 
 ---
 
@@ -157,12 +168,11 @@ Results are written to [eval/REPORT.md](eval/REPORT.md).
 
 ## Known Limitations
 
-- **Tesseract Binary Required for Live Image/TIFF OCR**: The pipeline and unit tests validate preprocessing and OCR integration, but live evaluation on environments without `tesseract` on `PATH` causes PNG/TIFF uploads to return `FAILED` (`OCR processing failed: tesseract is not installed...`).
-- **Rule-Based Fallback Accuracy on Arbitrary Layouts**: Without an external OpenAI-compatible or Ollama LLM configured (`AI_PROVIDER=rules`), extraction depends on labeled/tabular heuristics. Unlabeled free-form prose invoices may miss fields or yield false positives (`supplier_name` accuracy in the synthetic eval was 21/28 = 75.0% when headers were absent).
+- **Tesseract Binary & Synthetic Tiny-Font Scans**: OCR succeeds end-to-end when `tesseract` is available (`TESSERACT_CMD` or `PATH`), raising evaluation success from 76.7% to 96.7%; if absent on a deployment host, scanned PNG/TIFF uploads fail explicitly with `FAILED`. Low-resolution rotated synthetic bitmap images (`scan_noisy_01.png`, `scan_noisy_02.png`, `scan_single_01.tiff`) produced degraded OCR text and were classified `UNSUPPORTED` rather than processed with fabricated values.
+- **Rule-Based Fallback Accuracy on Arbitrary Layouts**: Without an external OpenAI-compatible or Ollama LLM configured (`AI_PROVIDER=rules`), extraction depends on labeled/tabular heuristics. Unlabeled free-form prose invoices may miss fields or yield false positives (`supplier_name` accuracy in the synthetic eval was `21/25 = 84.0%` when headers were absent).
 - **Compact Token Signing**: `app/security/auth.py` currently uses HMAC-SHA256 base64 tokens rather than standard RS256/HS256 `PyJWT` tokens despite `PyJWT` being listed in `requirements.txt`.
 - **In-Process Rate Limiter & Background Worker**: Rate limiting uses process-local memory and background jobs execute via FastAPI `BackgroundTasks` rather than a distributed queue.
 - **Rule-Based AI Assistant Page**: `/api/assistant/query` (`/assistant`) responds via SQL summary queries and keyword routing rather than full RAG over `document_embeddings`.
-- **Inherited Non-Core Endpoints & Error Strings**: Some inherited database error messages (e.g., PyMuPDF file-open errors) may include temporary storage filenames.
 
 ---
 
