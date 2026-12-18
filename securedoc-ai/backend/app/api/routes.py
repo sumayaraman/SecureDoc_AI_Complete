@@ -1,4 +1,4 @@
-import os, hashlib, csv, io, re, uuid, zipfile, base64, json, asyncio
+import os, hashlib, csv, io, re, uuid, zipfile, base64, json, asyncio, threading
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -311,15 +311,28 @@ def create_queued_document(
     return doc, job
 
 
+_SQLITE_BG_LOCK = threading.Lock()
+
+
 def run_background_job(doc_id: int, job_id: int, user_id: int, bind: Any = None) -> None:
     """Thread-safe background worker entry point creating a fresh SQLAlchemy session."""
     from sqlalchemy.orm import sessionmaker
+    target_bind = bind if bind is not None else SessionLocal.kw.get('bind')
     factory = sessionmaker(bind=bind, autoflush=False, autocommit=False) if bind is not None else SessionLocal
-    db = factory()
-    try:
-        asyncio.run(execute_document_pipeline(doc_id, job_id, user_id, db))
-    finally:
-        db.close()
+    is_sqlite = str(getattr(target_bind, 'url', '')).startswith('sqlite')
+
+    def _run() -> None:
+        db = factory()
+        try:
+            asyncio.run(execute_document_pipeline(doc_id, job_id, user_id, db))
+        finally:
+            db.close()
+
+    if is_sqlite:
+        with _SQLITE_BG_LOCK:
+            _run()
+    else:
+        _run()
 
 
 async def execute_document_pipeline(doc_id: int, job_id: int, user_id: int, db: Session) -> dict:

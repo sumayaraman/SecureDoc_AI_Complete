@@ -1,5 +1,6 @@
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -17,22 +18,28 @@ os.environ.setdefault('HF_HUB_DISABLE_SYMLINKS_WARNING', '1')
 
 _EMBEDDER: Any = None
 _EMBEDDER_FAILED = False
+_EMBEDDER_LOCK = threading.Lock()
 
 
 def get_embedder() -> tuple[Any, str]:
-    """Lazily load sentence-transformers all-MiniLM-L6-v2 singleton, falling back if offline."""
+    """Lazily load sentence-transformers all-MiniLM-L6-v2 singleton safely across worker threads."""
     global _EMBEDDER, _EMBEDDER_FAILED
     if _EMBEDDER is not None:
         return _EMBEDDER, 'all-MiniLM-L6-v2'
     if _EMBEDDER_FAILED:
         return None, 'hashed_ngram_fallback'
-    try:
-        from sentence_transformers import SentenceTransformer
-        _EMBEDDER = SentenceTransformer('all-MiniLM-L6-v2')
-        return _EMBEDDER, 'all-MiniLM-L6-v2'
-    except Exception:
-        _EMBEDDER_FAILED = True
-        return None, 'hashed_ngram_fallback'
+    with _EMBEDDER_LOCK:
+        if _EMBEDDER is not None:
+            return _EMBEDDER, 'all-MiniLM-L6-v2'
+        if _EMBEDDER_FAILED:
+            return None, 'hashed_ngram_fallback'
+        try:
+            from sentence_transformers import SentenceTransformer
+            _EMBEDDER = SentenceTransformer('all-MiniLM-L6-v2')
+            return _EMBEDDER, 'all-MiniLM-L6-v2'
+        except Exception:
+            _EMBEDDER_FAILED = True
+            return None, 'hashed_ngram_fallback'
 
 
 def _hashed_ngram_embed(texts: list[str], dim: int = 384) -> np.ndarray:
@@ -108,15 +115,13 @@ def reindex_document(db: Session, document_id: int) -> int:
     inv = db.query(Invoice).filter_by(document_id=doc.id).first()
     items = db.query(InvoiceItem).filter_by(invoice_id=inv.id).all() if inv else []
 
-    db.query(DocumentEmbedding).filter_by(document_id=doc.id).delete()
-
     texts_to_index: list[str] = [build_invoice_summary(doc, inv, items)]
     texts_to_index.extend(chunk_for_embedding(doc.extracted_text or ''))
-    if not texts_to_index:
-        db.commit()
-        return 0
 
-    vecs, model_name = embed_texts(texts_to_index)
+    # Compute embeddings BEFORE opening a write transaction so slow model init never holds a SQLite lock
+    vecs, model_name = embed_texts(texts_to_index) if texts_to_index else ([], 'all-MiniLM-L6-v2')
+
+    db.query(DocumentEmbedding).filter_by(document_id=doc.id).delete()
     for idx, (chunk_str, vec) in enumerate(zip(texts_to_index, vecs)):
         db.add(DocumentEmbedding(
             organization_id=doc.organization_id,

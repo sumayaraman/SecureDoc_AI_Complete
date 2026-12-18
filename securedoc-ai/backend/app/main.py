@@ -22,9 +22,11 @@ _hits=defaultdict(deque)
 @app.middleware('http')
 async def security_middleware(request:Request,call_next):
     key=request.client.host if request.client else 'unknown'; now=time.time(); q=_hits[key]
-    while q and q[0]<now-60:q.popleft()
-    if len(q)>=120:return JSONResponse({'detail':'Too many requests. Please try again shortly.'},status_code=429)
-    q.append(now)
+    is_poll = request.method == 'GET' and (request.url.path == '/health' or request.url.path.endswith('/status') or request.url.path.startswith('/api/processing-jobs/'))
+    if not is_poll:
+        while q and q[0]<now-60:q.popleft()
+        if len(q)>=120:return JSONResponse({'detail':'Too many requests. Please try again shortly.'},status_code=429)
+        q.append(now)
     response=await call_next(request)
     response.headers['X-Content-Type-Options']='nosniff'; response.headers['X-Frame-Options']='DENY'; response.headers['Referrer-Policy']='strict-origin-when-cross-origin'; response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'; response.headers['Cache-Control']='no-store' if request.url.path.startswith('/api') else response.headers.get('Cache-Control','')
     return response
