@@ -62,10 +62,43 @@
 - **Synthetic & Small Dataset (30 docs):** All 30 test documents were programmatically generated synthetic fixtures (ReportLab PDFs, Pillow PNG/TIFF, OpenPyXL XLSX, XLWT XLS, CSV); real-world noisy vendor layouts and handwritten scans are not tested here.
 - **Why 3 Tiny-Bitmap Scans Became `UNSUPPORTED`:** Under real Tesseract OCR, `scan_noisy_01.png`, `scan_noisy_02.png`, and `scan_single_01.tiff` (rendered with Pillow's tiny default bitmap font plus rotation/blur) yielded degraded OCR strings lacking enough intact invoice keywords for `classify_document()`, so they were conservatively rejected as `UNSUPPORTED` rather than processed with fabricated fields.
 - **Status Exact Match Is `80.0%` (`24/30`), Not `96.7%`:** `96.7%` (`29/30`) is strictly the non-`FAILED` processing success rate (vs. `76.7%` / `23/30` before Tesseract). The expected-status exact-match rate is `80.0%` (`24/30`) for both runs.
-- **Provider & Model Used per Run:** Both `eval/REPORT_before_ocr.md` and `eval/REPORT.md` used `AI_PROVIDER=rules` (regex + spreadsheet heuristics; no live LLM API key configured) alongside `all-MiniLM-L6-v2` embeddings for indexing; `eval/REPORT.md` added `Tesseract OCR 5.4.0` (`TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe`).
+- **Provider & Model Used per Run:**
+  - `eval/REPORT_before_ocr.md` (`2026-12-18`): `AI_PROVIDER=rules` (no `tesseract` binary available).
+  - `eval/REPORT.md` rules baseline (`2026-12-18`): `AI_PROVIDER=rules` + `Tesseract OCR 5.4.0` + `all-MiniLM-L6-v2`.
+  - `eval/REPORT.md` LLM run (`2026-12-18`): `AI_PROVIDER=openai_compatible` (`AI_MODEL=gemini-3.5-flash-lite`) + `Tesseract OCR 5.4.0` + `all-MiniLM-L6-v2`. Note: `3` of `17` LLM calls fell back to `rules_fallback` (`pdf_clean_10.pdf`, `scan_noisy_03.png`, `scan_multiframe_02.tiff`) and `3` PDFs (`pdf_multipage_01.pdf`, `pdf_multipage_02.pdf`, `pdf_mismatch_01.pdf`) logged a Windows PyTorch `DefaultCPUAllocator: not enough memory` error during post-extraction embedding indexing.
 - **Tesseract Required for OCR:** Image/TIFF and scanned-PDF OCR require the `tesseract` binary; without it on the host, OCR documents explicitly return `FAILED`.
 - **Assistant & Auth Scope Notes:** `/api/assistant/query` uses keyword/SQL routing rather than RAG over `document_embeddings`; authentication (`app/security/auth.py`) uses custom HMAC-SHA256 base64 tokens rather than `PyJWT`.
 - **Scale:** A 1000-page PDF stress test was not run; page-by-page processing was verified only on small multi-page fixtures; `MAX_UPLOAD_MB` (default `50`) must be raised for very large files.
+
+## Rules vs. LLM Comparison (`2026-12-18`)
+
+Both runs used the identical 30-document synthetic dataset (`eval/dataset/manifest.json`) with `Tesseract OCR 5.4.0` enabled. Spreadsheets (`8` valid `.xlsx`/`.xls`/`.csv` invoices) pass directly through `spreadsheet_parser`; PDF and OCR-extracted text documents (`17` supported docs) are routed to the configured extractor (`rules` vs. `openai_compatible` / `gemini-3.5-flash-lite`).
+
+| Metric | Rules (`AI_PROVIDER=rules`) | LLM (`gemini-3.5-flash-lite`) |
+| :--- | ---: | ---: |
+| Run Date | `2026-12-18` | `2026-12-18` |
+| Model / Provider | `rules` | `openai_compatible` / `gemini-3.5-flash-lite` |
+| Document Processing Success Rate (non-`FAILED`) | 96.7% (29/30) | 96.7% (29/30) |
+| Document Failure Rate (`FAILED`) | 3.3% (1/30) | 3.3% (1/30) |
+| Expected Status Exact Match Rate | 80.0% (24/30) | 80.0% (24/30) |
+| Latency `p50` | 163.63 ms | 1066.5 ms |
+| Latency `p95` | 658.99 ms | 5038.17 ms |
+| Latency `mean` | 3651.45 ms | 2620.24 ms |
+| `invoice_number` Accuracy (`n=25`) | 88.0% (22/25) | 88.0% (22/25) |
+| `supplier_name` Accuracy (`n=25`) | 84.0% (21/25) | **88.0% (22/25)** |
+| `customer_name` Accuracy (`n=25`) | 100.0% (25/25) | 100.0% (25/25) |
+| `invoice_date` Accuracy (`n=25`) | 92.0% (23/25) | 92.0% (23/25) |
+| `currency` Accuracy (`n=25`) | **100.0% (25/25)** | 88.0% (22/25) |
+| `subtotal` Accuracy (`n=25`) | 88.0% (22/25) | 88.0% (22/25) |
+| `tax` Accuracy (`n=25`) | 92.0% (23/25) | 92.0% (23/25) |
+| `total` Accuracy (`n=25`) | 88.0% (22/25) | 88.0% (22/25) |
+| Line-Item Count Match Rate (`n=25`) | 88.0% (22/25) | **92.0% (23/25)** |
+| Hallucination Check (non-`null` on absent GT fields, `n=11`) | 1/11 (9.1% — `pdf_missing_fields_02.pdf` `supplier_name="Consulting Hours"`) | **0/11 (0.0% — 11/11 `null`-correct)** |
+| LLM Call Count | 0 | 17 (`14` `openai_compatible`, `3` `rules_fallback`) |
+| Invalid-JSON Count | 0 | 0 |
+| HTTP / Provider Fallback Count | 0 | 3 (`pdf_clean_10.pdf`, `scan_noisy_03.png`, `scan_multiframe_02.tiff`) |
+
+*Note: `rules` hallucination check (`1/11`) was measured in a dedicated read-only verification pass over the exact same `eval/dataset/manifest.json` (`2026-12-18`), while keeping all `rules` accuracy and latency metrics above unchanged from `eval/run_eval.py`.*
 
 ## Before vs After Real Tesseract OCR Comparison
 
@@ -99,13 +132,14 @@ tests/test_api_and_search.py::test_error_sanitization_hides_paths_and_tracebacks
 tests/test_extraction_and_validation.py::test_no_invented_values_in_parser_and_mocked_llm PASSED [ 28%]
 tests/test_extraction_and_validation.py::test_chunking_and_merge_across_long_documents PASSED [ 35%]
 tests/test_extraction_and_validation.py::test_validation_rules_all_cases PASSED [ 42%]
-tests/test_extraction_and_validation.py::test_duplicate_detection_and_cross_verify PASSED [ 50%]
-tests/test_pipelines.py::test_digital_multipage_pdf_extraction PASSED    [ 57%]
-tests/test_pipelines.py::test_mixed_pdf_runs_ocr_only_on_scanned_pages PASSED [ 64%]
-tests/test_pipelines.py::test_image_preprocessing_and_ocr PASSED         [ 71%]
-tests/test_pipelines.py::test_multiframe_tiff_ocr PASSED                 [ 78%]
-tests/test_pipelines.py::test_xlsx_multisheet_and_uncached_formulas PASSED [ 85%]
-tests/test_pipelines.py::test_xls_and_csv_parsers PASSED                 [ 92%]
+tests/test_extraction_and_validation.py::test_duplicate_detection_and_cross_verify PASSED [ 46%]
+tests/test_extraction_and_validation.py::test_openai_url_normalization_and_json_parsing PASSED [ 53%]
+tests/test_pipelines.py::test_digital_multipage_pdf_extraction PASSED    [ 60%]
+tests/test_pipelines.py::test_mixed_pdf_runs_ocr_only_on_scanned_pages PASSED [ 66%]
+tests/test_pipelines.py::test_image_preprocessing_and_ocr PASSED         [ 73%]
+tests/test_pipelines.py::test_multiframe_tiff_ocr PASSED                 [ 80%]
+tests/test_pipelines.py::test_xlsx_multisheet_and_uncached_formulas PASSED [ 86%]
+tests/test_pipelines.py::test_xls_and_csv_parsers PASSED                 [ 93%]
 tests/test_pipelines.py::test_corrupted_files_raise_or_fail_explicitly PASSED [100%]
-====================== 14 passed, 132 warnings in 36.32s ======================
+====================== 15 passed, 132 warnings in 117.05s ======================
 ```

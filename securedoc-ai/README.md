@@ -142,16 +142,13 @@ cd securedoc-ai/backend
 
 Results are written to [eval/REPORT.md](eval/REPORT.md) (baseline pre-OCR report archived at [eval/REPORT_before_ocr.md](eval/REPORT_before_ocr.md)).
 
-### Latest Measured Results (Tesseract 5.4.0 + `AI_PROVIDER=rules`)
+### Latest Measured Results (Tesseract 5.4.0 — Rules vs. `gemini-3.5-flash-lite`, `2026-12-18`)
 
-- **Automated Backend Suite (`pytest -v`)**: `14 passed` (36.32s; unit OCR/LLM calls mocked where appropriate)
+- **Automated Backend Suite (`pytest -v`)**: `15 passed` (`117.05s`; unit OCR/LLM calls mocked where appropriate)
 - **Production Frontend Build (`npm run build`)**: `0` errors across all 16 Next.js routes
-- **30-Document Synthetic Evaluation (`eval/run_eval.py`)**:
-  - **Success Rate (non-`FAILED`)**: `96.7%` (`29/30`; baseline before OCR was `76.7%` / `23/30`)
-  - **Failure Rate (`FAILED`)**: `3.3%` (`1/30` — intentional `corrupt_01.pdf`)
-  - **Expected Status Match Rate**: `80.0%` (`24/30`)
-  - **Latency**: `p50 = 163.63 ms`, `p95 = 658.99 ms`, `mean = 3651.45 ms`
-  - **Field Accuracy (`n=25` non-`UNSUPPORTED` invoices)**: `customer_name` `100.0%`, `currency` `100.0%`, `invoice_date` `92.0%`, `tax` `92.0%`, `invoice_number` `88.0%`, `subtotal` `88.0%`, `total` `88.0%`, `line_item_count_match` `88.0%`, `supplier_name` `84.0%` (`21/25`)
+- **30-Document Synthetic Evaluation (`eval/run_eval.py`, `Tesseract 5.4.0`)**:
+  - **Rules (`AI_PROVIDER=rules`)**: `96.7%` non-`FAILED` (`29/30`), `3.3%` `FAILED` (`1/30`), `80.0%` expected-status match (`24/30`), latency `p50 = 163.63 ms`, `p95 = 658.99 ms`, `mean = 3651.45 ms`, line-item match `88.0%` (`22/25`), `supplier_name` `84.0%` (`21/25`), hallucination rate `9.1%` (`1/11` absent GT fields)
+  - **LLM (`openai_compatible` / `gemini-3.5-flash-lite`)**: `96.7%` non-`FAILED` (`29/30`), `3.3%` `FAILED` (`1/30`), `80.0%` expected-status match (`24/30`), latency `p50 = 1066.5 ms`, `p95 = 5038.17 ms`, `mean = 2620.24 ms`, line-item match `92.0%` (`23/25`), `supplier_name` `88.0%` (`22/25`), `currency` `88.0%` (`22/25`), **hallucination rate `0.0%` (`0/11` absent GT fields)**, `17` LLM calls (`14` `openai_compatible`, `3` HTTP/provider fallbacks to `rules_fallback`, `0` invalid JSON)
 
 ---
 
@@ -179,7 +176,7 @@ Results are written to [eval/REPORT.md](eval/REPORT.md) (baseline pre-OCR report
 - **Synthetic & Small Evaluation Dataset (30 docs):** All 30 test documents in `eval/` are programmatically generated synthetic fixtures (ReportLab PDFs, Pillow PNG/TIFF, OpenPyXL XLSX, XLWT XLS, CSV); real-world noisy vendor layouts and handwriting are not represented.
 - **Why 3 Tiny-Bitmap Scans Became `UNSUPPORTED`:** Under real Tesseract OCR, `scan_noisy_01.png`, `scan_noisy_02.png`, and `scan_single_01.tiff` (rendered with Pillow's tiny default bitmap font plus rotation/Gaussian blur) produced heavily degraded OCR strings lacking enough intact invoice keywords for `classify_document()`, so they were conservatively rejected as `UNSUPPORTED` rather than fabricating fields (`scan_noisy_03.png`, `scan_noisy_04.png`, and `scan_multiframe_02.tiff` extracted partial invoice data and routed to `NEEDS_REVIEW`).
 - **Status Exact Match Is `80.0%`, Not `96.7%`:** `96.7%` (`29/30`) measures only the non-`FAILED` processing success rate (up from `76.7%` / `23/30` before Tesseract). The expected-status exact-match rate (`actual_status == expected_status`) is `80.0%` (`24/30`) in both runs.
-- **Provider & Model Used per Run:** Both `eval/REPORT_before_ocr.md` (pre-Tesseract) and `eval/REPORT.md` (with `Tesseract OCR 5.4.0`) ran with `AI_PROVIDER=rules` (deterministic regex and spreadsheet rules, no live LLM key configured; `supplier_name` was `21/25 = 84.0%` post-OCR vs `21/28 = 75.0%` pre-OCR), plus `sentence-transformers` (`all-MiniLM-L6-v2`) for semantic search embeddings.
+- **Provider & Model Used per Run:** `eval/REPORT_before_ocr.md` ran with `AI_PROVIDER=rules` without Tesseract (`76.7%` non-`FAILED`); `eval/REPORT.md` compares `AI_PROVIDER=rules` (`supplier_name` `21/25 = 84.0%`, `1/11` hallucinated absent field) against `AI_PROVIDER=openai_compatible` (`AI_MODEL=gemini-3.5-flash-lite`, `supplier_name` `22/25 = 88.0%`, `line_item_count_match` `23/25 = 92.0%`, `0/11` hallucinations across `17` LLM calls with `3` `rules_fallback` events and `0` invalid JSON responses), both using `Tesseract OCR 5.4.0` and `all-MiniLM-L6-v2` embeddings. During the LLM evaluation run, `3` PDFs (`pdf_multipage_01.pdf`, `pdf_multipage_02.pdf`, `pdf_mismatch_01.pdf`) also logged a Windows PyTorch `DefaultCPUAllocator: not enough memory` error during post-extraction embedding indexing.
 - **Tesseract OCR System Dependency:** Live OCR for scanned PDFs, PNG, JPG, and TIFF files requires the `tesseract` binary (`TESSERACT_CMD`, `PATH`, or default Windows install folders); without it, scanned documents explicitly return `FAILED`.
 - **Assistant Endpoint Is Keyword-Based, Not RAG:** `/api/assistant/query` (`/assistant`) routes queries via SQL summaries and keyword matching rather than RAG over `document_embeddings`.
 - **Auth Uses HMAC Tokens, Not `PyJWT`:** `app/security/auth.py` signs compact HMAC-SHA256 base64 tokens rather than standard `PyJWT` tokens despite `PyJWT` appearing in `requirements.txt`.
