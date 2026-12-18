@@ -11,6 +11,8 @@ __pycache__/
 
 backend/*.db
 *.db
+*.db-shm
+*.db-wal
 backend/storage/*
 storage/
 eval/stress/
