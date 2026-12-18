@@ -7,7 +7,7 @@
 - **Document Processing Success Rate (non-FAILED):** 96.7% (29/30)
 - **Document Failure Rate (`FAILED`):** 3.3% (1/30)
 - **Expected Status Exact Match Rate:** 80.0% (24/30)
-- **Latency:** p50 = `122.84 ms`, p95 = `455.29 ms`, mean = `854.51 ms`
+- **Latency:** p50 = `163.63 ms`, p95 = `658.99 ms`, mean = `3651.45 ms`
 - **Line-Item Count Match Rate:** 88.0% (22/25)
 
 ## Per-Field Extraction Accuracy
@@ -27,36 +27,36 @@
 
 | File | Category | Expected | Actual | Latency (ms) | Notes |
 | :--- | :--- | :--- | :--- | ---: | :--- |
-| `pdf_clean_01.pdf` | digital_pdf | PROCESSED | PROCESSED | 20777.3 |  |
-| `pdf_clean_02.pdf` | digital_pdf | PROCESSED | PROCESSED | 122.67 |  |
-| `pdf_clean_03.pdf` | digital_pdf | PROCESSED | PROCESSED | 117.67 |  |
-| `pdf_clean_04.pdf` | digital_pdf | PROCESSED | PROCESSED | 121.62 |  |
-| `pdf_clean_05.pdf` | digital_pdf | PROCESSED | PROCESSED | 120.16 |  |
-| `pdf_clean_06.pdf` | digital_pdf | PROCESSED | PROCESSED | 121.94 |  |
-| `pdf_clean_07.pdf` | digital_pdf | PROCESSED | PROCESSED | 123.01 |  |
-| `pdf_clean_08.pdf` | digital_pdf | PROCESSED | PROCESSED | 122.22 |  |
-| `pdf_clean_09.pdf` | digital_pdf | PROCESSED | PROCESSED | 138.31 |  |
-| `pdf_clean_10.pdf` | digital_pdf | PROCESSED | PROCESSED | 121.74 |  |
-| `pdf_multipage_01.pdf` | multipage_pdf | PROCESSED | PROCESSED | 147.3 |  |
-| `pdf_multipage_02.pdf` | multipage_pdf | PROCESSED | PROCESSED | 149.14 |  |
-| `pdf_mismatch_01.pdf` | validation_mismatch | NEEDS_REVIEW | NEEDS_REVIEW | 124.21 |  |
-| `pdf_missing_fields_02.pdf` | missing_fields | NEEDS_REVIEW | NEEDS_REVIEW | 119.83 |  |
-| `scan_noisy_01.png` | scanned_png | PROCESSED | UNSUPPORTED | 316.84 | We couldn't identify this file as a supported invoice or receipt. |
-| `scan_noisy_02.png` | scanned_png | PROCESSED | UNSUPPORTED | 253.24 | We couldn't identify this file as a supported invoice or receipt. |
-| `scan_noisy_03.png` | scanned_png | PROCESSED | NEEDS_REVIEW | 316.31 |  |
-| `scan_noisy_04.png` | scanned_png | PROCESSED | NEEDS_REVIEW | 344.5 |  |
-| `scan_single_01.tiff` | tiff | PROCESSED | UNSUPPORTED | 253.28 | We couldn't identify this file as a supported invoice or receipt. |
-| `scan_multiframe_02.tiff` | multiframe_tiff | PROCESSED | NEEDS_REVIEW | 455.29 |  |
-| `xlsx_clean_01.xlsx` | xlsx | PROCESSED | PROCESSED | 121.81 |  |
-| `xlsx_large_02.xlsx` | xlsx_large | PROCESSED | PROCESSED | 322.63 |  |
-| `xlsx_multisheet_03.xlsx` | xlsx_multisheet | PROCESSED | PROCESSED | 147.91 |  |
-| `xlsx_uncached_formula_04.xlsx` | xlsx_uncached_formula | NEEDS_REVIEW | NEEDS_REVIEW | 114.5 |  |
-| `legacy_01.xls` | xls | PROCESSED | PROCESSED | 148.12 |  |
-| `legacy_02.xls` | xls | PROCESSED | PROCESSED | 110.27 |  |
-| `invoice_csv_01.csv` | csv | PROCESSED | PROCESSED | 101.51 |  |
-| `invoice_csv_02.csv` | csv | PROCESSED | PROCESSED | 109.76 |  |
-| `corrupt_01.pdf` | corrupted | FAILED | FAILED | 36.89 | Unable to open PDF file (corrupted or encrypted). |
-| `monitoring_non_invoice.xlsx` | non_invoice | UNSUPPORTED | UNSUPPORTED | 55.29 | This spreadsheet could be opened successfully, but we couldn't identify it as an invoice. |
+| `pdf_clean_01.pdf` | digital_pdf | PROCESSED | PROCESSED | 103297.6 |  |
+| `pdf_clean_02.pdf` | digital_pdf | PROCESSED | PROCESSED | 238.79 |  |
+| `pdf_clean_03.pdf` | digital_pdf | PROCESSED | PROCESSED | 163.64 |  |
+| `pdf_clean_04.pdf` | digital_pdf | PROCESSED | PROCESSED | 142.87 |  |
+| `pdf_clean_05.pdf` | digital_pdf | PROCESSED | PROCESSED | 120.35 |  |
+| `pdf_clean_06.pdf` | digital_pdf | PROCESSED | PROCESSED | 135.21 |  |
+| `pdf_clean_07.pdf` | digital_pdf | PROCESSED | PROCESSED | 121.89 |  |
+| `pdf_clean_08.pdf` | digital_pdf | PROCESSED | PROCESSED | 101.74 |  |
+| `pdf_clean_09.pdf` | digital_pdf | PROCESSED | PROCESSED | 161.13 |  |
+| `pdf_clean_10.pdf` | digital_pdf | PROCESSED | PROCESSED | 115.56 |  |
+| `pdf_multipage_01.pdf` | multipage_pdf | PROCESSED | PROCESSED | 203.28 |  |
+| `pdf_multipage_02.pdf` | multipage_pdf | PROCESSED | PROCESSED | 163.62 |  |
+| `pdf_mismatch_01.pdf` | validation_mismatch | NEEDS_REVIEW | NEEDS_REVIEW | 155.29 |  |
+| `pdf_missing_fields_02.pdf` | missing_fields | NEEDS_REVIEW | NEEDS_REVIEW | 108.68 |  |
+| `scan_noisy_01.png` | scanned_png | PROCESSED | UNSUPPORTED | 658.99 | We couldn't identify this file as a supported invoice or receipt. |
+| `scan_noisy_02.png` | scanned_png | PROCESSED | UNSUPPORTED | 322.33 | We couldn't identify this file as a supported invoice or receipt. |
+| `scan_noisy_03.png` | scanned_png | PROCESSED | NEEDS_REVIEW | 400.95 |  |
+| `scan_noisy_04.png` | scanned_png | PROCESSED | NEEDS_REVIEW | 340.98 |  |
+| `scan_single_01.tiff` | tiff | PROCESSED | UNSUPPORTED | 341.32 | We couldn't identify this file as a supported invoice or receipt. |
+| `scan_multiframe_02.tiff` | multiframe_tiff | PROCESSED | NEEDS_REVIEW | 551.68 |  |
+| `xlsx_clean_01.xlsx` | xlsx | PROCESSED | PROCESSED | 163.58 |  |
+| `xlsx_large_02.xlsx` | xlsx_large | PROCESSED | PROCESSED | 189.99 |  |
+| `xlsx_multisheet_03.xlsx` | xlsx_multisheet | PROCESSED | PROCESSED | 187.29 |  |
+| `xlsx_uncached_formula_04.xlsx` | xlsx_uncached_formula | NEEDS_REVIEW | NEEDS_REVIEW | 156.63 |  |
+| `legacy_01.xls` | xls | PROCESSED | PROCESSED | 271.61 |  |
+| `legacy_02.xls` | xls | PROCESSED | PROCESSED | 156.59 |  |
+| `invoice_csv_01.csv` | csv | PROCESSED | PROCESSED | 138.94 |  |
+| `invoice_csv_02.csv` | csv | PROCESSED | PROCESSED | 193.19 |  |
+| `corrupt_01.pdf` | corrupted | FAILED | FAILED | 180.77 | Unable to open PDF file (corrupted or encrypted). |
+| `monitoring_non_invoice.xlsx` | non_invoice | UNSUPPORTED | UNSUPPORTED | 59.11 | This spreadsheet could be opened successfully, but we couldn't identify it as an invoice. |
 
 ## Known Limitations
 - **Synthetic & Small Dataset (30 docs):** All 30 test documents were programmatically generated synthetic fixtures (ReportLab PDFs, Pillow PNG/TIFF, OpenPyXL XLSX, XLWT XLS, CSV); real-world noisy vendor layouts and handwritten scans are not tested here.
@@ -65,6 +65,7 @@
 - **Provider & Model Used per Run:** Both `eval/REPORT_before_ocr.md` and `eval/REPORT.md` used `AI_PROVIDER=rules` (regex + spreadsheet heuristics; no live LLM API key configured) alongside `all-MiniLM-L6-v2` embeddings for indexing; `eval/REPORT.md` added `Tesseract OCR 5.4.0` (`TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe`).
 - **Tesseract Required for OCR:** Image/TIFF and scanned-PDF OCR require the `tesseract` binary; without it on the host, OCR documents explicitly return `FAILED`.
 - **Assistant & Auth Scope Notes:** `/api/assistant/query` uses keyword/SQL routing rather than RAG over `document_embeddings`; authentication (`app/security/auth.py`) uses custom HMAC-SHA256 base64 tokens rather than `PyJWT`.
+- **Scale:** A 1000-page PDF stress test was not run; page-by-page processing was verified only on small multi-page fixtures; `MAX_UPLOAD_MB` (default `50`) must be raised for very large files.
 
 ## Before vs After Real Tesseract OCR Comparison
 
@@ -75,8 +76,8 @@ Baseline (`REPORT_before_ocr.md`, prior to installing Tesseract OCR 5.4.0) vs. C
 | Document Processing Success Rate (non-`FAILED`) | 76.7% (23/30) | **96.7% (29/30)** |
 | Document Failure Rate (`FAILED`) | 23.3% (7/30) | **3.3% (1/30)** |
 | Expected Status Exact Match Rate | 80.0% (24/30) | 80.0% (24/30) |
-| Latency `p50` | 140.07 ms | 122.84 ms |
-| Latency `p95` | 467.23 ms | 455.29 ms |
+| Latency `p50` | 140.07 ms | 163.63 ms |
+| Latency `p95` | 467.23 ms | 658.99 ms |
 | `invoice_number` Accuracy | 78.6% (22/28) | 88.0% (22/25) |
 | `supplier_name` Accuracy | 75.0% (21/28) | 84.0% (21/25) |
 | `customer_name` Accuracy | 78.6% (22/28) | 100.0% (25/25) |
@@ -106,5 +107,5 @@ tests/test_pipelines.py::test_multiframe_tiff_ocr PASSED                 [ 78%]
 tests/test_pipelines.py::test_xlsx_multisheet_and_uncached_formulas PASSED [ 85%]
 tests/test_pipelines.py::test_xls_and_csv_parsers PASSED                 [ 92%]
 tests/test_pipelines.py::test_corrupted_files_raise_or_fail_explicitly PASSED [100%]
-====================== 14 passed, 132 warnings in 69.48s ======================
+====================== 14 passed, 132 warnings in 36.32s ======================
 ```

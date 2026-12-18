@@ -84,7 +84,7 @@ Frontend (`frontend/.env.local`):
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
-| `NEXT_PUBLIC_API_URL` | Backend FastAPI base URL | `http://localhost:8000` |
+| `NEXT_PUBLIC_API_URL` | Backend FastAPI API base URL (must include `/api`) | `http://localhost:8000/api` |
 
 ---
 
@@ -94,7 +94,10 @@ Frontend (`frontend/.env.local`):
 
 ```bash
 cd securedoc-ai/backend
+# Windows PowerShell:
 .\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
+# macOS / Linux:
+# ./.venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
 Health check: `GET http://localhost:8000/health`
@@ -141,13 +144,13 @@ Results are written to [eval/REPORT.md](eval/REPORT.md) (baseline pre-OCR report
 
 ### Latest Measured Results (Tesseract 5.4.0 + `AI_PROVIDER=rules`)
 
-- **Automated Backend Suite (`pytest -v`)**: `14 passed` (69.48s; unit OCR/LLM calls mocked where appropriate)
+- **Automated Backend Suite (`pytest -v`)**: `14 passed` (36.32s; unit OCR/LLM calls mocked where appropriate)
 - **Production Frontend Build (`npm run build`)**: `0` errors across all 16 Next.js routes
 - **30-Document Synthetic Evaluation (`eval/run_eval.py`)**:
   - **Success Rate (non-`FAILED`)**: `96.7%` (`29/30`; baseline before OCR was `76.7%` / `23/30`)
   - **Failure Rate (`FAILED`)**: `3.3%` (`1/30` — intentional `corrupt_01.pdf`)
   - **Expected Status Match Rate**: `80.0%` (`24/30`)
-  - **Latency**: `p50 = 122.84 ms`, `p95 = 455.29 ms`, `mean = 854.51 ms`
+  - **Latency**: `p50 = 163.63 ms`, `p95 = 658.99 ms`, `mean = 3651.45 ms`
   - **Field Accuracy (`n=25` non-`UNSUPPORTED` invoices)**: `customer_name` `100.0%`, `currency` `100.0%`, `invoice_date` `92.0%`, `tax` `92.0%`, `invoice_number` `88.0%`, `subtotal` `88.0%`, `total` `88.0%`, `line_item_count_match` `88.0%`, `supplier_name` `84.0%` (`21/25`)
 
 ---
@@ -181,6 +184,7 @@ Results are written to [eval/REPORT.md](eval/REPORT.md) (baseline pre-OCR report
 - **Assistant Endpoint Is Keyword-Based, Not RAG:** `/api/assistant/query` (`/assistant`) routes queries via SQL summaries and keyword matching rather than RAG over `document_embeddings`.
 - **Auth Uses HMAC Tokens, Not `PyJWT`:** `app/security/auth.py` signs compact HMAC-SHA256 base64 tokens rather than standard `PyJWT` tokens despite `PyJWT` appearing in `requirements.txt`.
 - **In-Process Rate Limiter & Background Worker:** Rate limiting uses process-local memory and background jobs execute via FastAPI `BackgroundTasks` rather than a distributed queue.
+- **Scale:** A 1000-page PDF stress test was not run; page-by-page processing was verified only on small multi-page fixtures; `MAX_UPLOAD_MB` (default `50`) must be raised for very large files.
 
 ---
 
@@ -200,4 +204,4 @@ The following capabilities exist only as partial/inherited stubs or design place
 
 ## AI-Assistance Disclosure
 
-This repository builds upon an earlier project (**SecureDoc AI**), substantially refactored and extended to meet the AI-Powered Document Intelligence System specification. AI coding assistance (Google DeepMind Antigravity) was used to audit the inherited codebase, implement multi-format document/OCR/spreadsheet pipelines, eliminate fabricated defaults, add background job tracking/retry/search/cross-verification APIs, wire the Next.js UI, author the `pytest` suite and 30-document synthetic evaluation harness, and draft architecture/database/prompt documentation. All automated tests, builds, and evaluation metrics reported in this repository were directly executed against the actual codebase without fabricated numbers.
+This repository builds upon an earlier project (**SecureDoc AI**), substantially refactored and extended to meet the AI-Powered Document Intelligence System specification. Claude (Anthropic) was used to plan the work, draft the agent prompts, and review audit reports. AI coding assistance (Google DeepMind Antigravity) was used to audit the inherited codebase, implement multi-format document/OCR/spreadsheet pipelines, eliminate fabricated defaults, add background job tracking/retry/search/cross-verification APIs, wire the Next.js UI, author the `pytest` suite and 30-document synthetic evaluation harness, and draft architecture/database/prompt documentation. All automated tests, builds, and evaluation metrics reported in this repository were directly executed against the actual codebase without fabricated numbers.
