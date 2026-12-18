@@ -117,6 +117,18 @@ class CorrectionHistory(Base):
     changes_json: Mapped[str]=mapped_column(Text)
     created_at: Mapped[datetime]=mapped_column(DateTime,default=datetime.utcnow)
 
+class DocumentEmbedding(Base):
+    __tablename__='document_embeddings'
+    id: Mapped[int]=mapped_column(primary_key=True)
+    organization_id: Mapped[int]=mapped_column(ForeignKey('organizations.id'),index=True)
+    document_id: Mapped[int]=mapped_column(ForeignKey('documents.id',ondelete='CASCADE'),index=True)
+    invoice_id: Mapped[int|None]=mapped_column(ForeignKey('invoices.id',ondelete='CASCADE'),nullable=True,index=True)
+    chunk_index: Mapped[int]=mapped_column(Integer,default=0)
+    chunk_text: Mapped[str]=mapped_column(Text)
+    embedding_json: Mapped[str]=mapped_column(Text)
+    model_name: Mapped[str]=mapped_column(String(80),default='all-MiniLM-L6-v2')
+    created_at: Mapped[datetime]=mapped_column(DateTime,default=datetime.utcnow)
+
 class AuditLog(Base):
     __tablename__='audit_logs'
     id: Mapped[int]=mapped_column(primary_key=True)

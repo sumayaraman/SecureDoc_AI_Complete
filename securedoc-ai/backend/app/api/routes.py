@@ -14,6 +14,7 @@ from app.services.ai import AIService
 from app.services.extractor import extract_text, classify_document, CorruptedFileError
 from app.services.excel_service import extract_excel_invoice_data
 from app.services.validation import validate_invoice, cross_verify_invoices
+from app.services.search_service import reindex_document, keyword_search, semantic_search
 from app.services.erp_service import get_erp_payload, dispatch_erp_webhook
 from app.services.anomaly_service import analyze_invoice_anomalies
 from app.services.workflow_service import evaluate_approval_workflow
@@ -547,6 +548,7 @@ async def execute_document_pipeline(doc_id: int, job_id: int, user_id: int, db: 
         record_history(db, doc.id, job.id, final_job_status, 'COMPLETED', 100, f'Invoice {inv.status}')
         db.add(Notification(organization_id=org_id, user_id=user_id, title='Invoice processed', message=f'{doc.filename} finished with status {inv.status}.'))
         db.commit()
+        reindex_document(db, doc.id)
         audit(db, org_id, user_id, 'UPLOAD_PROCESS', f'invoice:{inv.id}')
 
         return {
@@ -1122,8 +1124,32 @@ def update_invoice(invoice_id: int, body: InvoiceUpdate, authorization: str | No
         ))
 
     db.commit()
+    reindex_document(db, i.document_id)
     audit(db, m.organization_id, u.id, 'UPDATE', f'invoice:{i.id}')
     return invoice_detail(i.id, authorization, db)
+
+
+@router.get('/search')
+def search_documents_and_invoices(
+    q: str = '',
+    mode: str = 'keyword',
+    status: str | None = None,
+    supplier: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    top_k: int = 20,
+    authorization: str | None = Header(None),
+    db: Session = Depends(get_db)
+):
+    """Search invoices and documents using keyword filtering or semantic cosine similarity."""
+    u, m = current_context(db, authorization)
+    search_mode = (mode or 'keyword').lower().strip()
+    if search_mode == 'semantic':
+        items = semantic_search(db, m.organization_id, q, status, supplier, date_from, date_to, top_k=top_k)
+    else:
+        search_mode = 'keyword'
+        items = keyword_search(db, m.organization_id, q, status, supplier, date_from, date_to, limit=top_k)
+    return {'mode': search_mode, 'query': q, 'count': len(items), 'items': items}
 
 
 @router.post('/invoices/cross-verify')

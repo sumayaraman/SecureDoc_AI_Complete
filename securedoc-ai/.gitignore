@@ -1,6 +1,7 @@
 node_modules/
 .next/
 .venv/
+.hf_cache/
 __pycache__/
 .env
 .env.*
