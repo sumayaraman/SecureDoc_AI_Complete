@@ -63,10 +63,32 @@ def preprocess_image_for_ocr(img: Any) -> Any:
     return enhanced
 
 
+def configure_tesseract_cmd() -> None:
+    """Configure pytesseract binary from TESSERACT_CMD, PATH, or default Windows install directories."""
+    import os
+    import shutil
+    import pytesseract
+
+    env_cmd = os.getenv('TESSERACT_CMD', '').strip()
+    if env_cmd:
+        pytesseract.pytesseract.tesseract_cmd = env_cmd
+        return
+    if shutil.which('tesseract'):
+        return
+    for candidate in (
+        r'C:\Program Files\Tesseract-OCR\tesseract.exe',
+        r'C:\Program Files (x86)\Tesseract-OCR\tesseract.exe',
+    ):
+        if Path(candidate).is_file():
+            pytesseract.pytesseract.tesseract_cmd = candidate
+            return
+
+
 def ocr_pil_image(img: Any) -> str:
     """Preprocess a PIL image and run Tesseract OCR."""
     import pytesseract
 
+    configure_tesseract_cmd()
     processed = preprocess_image_for_ocr(img)
     return pytesseract.image_to_string(processed)
 

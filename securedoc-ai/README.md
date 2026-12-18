@@ -22,13 +22,13 @@ Detailed diagrams and prompt records:
 
 ### 1. System Dependencies (Tesseract OCR)
 
-OCR for scanned PDFs, PNG, JPG, and multi-frame TIFF images requires the **Tesseract OCR** system binary on `PATH`:
+OCR for scanned PDFs, PNG, JPG, and multi-frame TIFF images requires the **Tesseract OCR** system binary (`tesseract` on `PATH`, via `TESSERACT_CMD` in `backend/.env`, or in default Windows install folders):
 
-- **Windows**: Install via [UB Mannheim Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) (e.g. `winget install UB-Mannheim.TesseractOCR`) and add `C:\Program Files\Tesseract-OCR` to `PATH`.
+- **Windows**: Install via [UB Mannheim Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) (e.g. `winget install UB-Mannheim.TesseractOCR`). Either add `C:\Program Files\Tesseract-OCR` to `PATH` or set `TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe` in `backend/.env` (default Windows install paths are also auto-detected).
 - **macOS**: `brew install tesseract`
 - **Ubuntu / Debian**: `sudo apt-get update && sudo apt-get install -y tesseract-ocr`
 
-Verify installation with `tesseract --version`. When Tesseract is unavailable on the host, image and scanned-page OCR fails explicitly with `FAILED` and a diagnostic error message rather than returning fabricated text.
+Verify installation with `tesseract --version` (or `"C:\Program Files\Tesseract-OCR\tesseract.exe" --version` on Windows). When Tesseract is unavailable on the host, image and scanned-page OCR fails explicitly with `FAILED` and a diagnostic error message rather than returning fabricated text.
 
 ### 2. Backend Setup (`Python 3.11+` recommended; tested on `3.14`)
 
@@ -71,6 +71,7 @@ Configure `backend/.env` (never commit `.env` to git):
 | `AI_API_KEY` | API key for external LLM provider | *(unset)* |
 | `AI_MODEL` | Model identifier when using `openai_compatible` or `ollama` | `gpt-4o-mini` / `llama3` |
 | `OLLAMA_URL` | Local Ollama endpoint when `AI_PROVIDER=ollama` | `http://localhost:11434` |
+| `TESSERACT_CMD` | Optional explicit path to `tesseract` executable (falls back to `PATH` and default Windows paths) | `C:\Program Files\Tesseract-OCR\tesseract.exe` |
 | `HF_HOME` | Local cache directory for `all-MiniLM-L6-v2` weights | `backend/.hf_cache` |
 | `HF_HUB_DISABLE_XET` | Avoid Xet transfer hangs in restricted environments | `1` |
 
