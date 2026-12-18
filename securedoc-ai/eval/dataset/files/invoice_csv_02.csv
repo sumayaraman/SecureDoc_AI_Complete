@@ -1,0 +1,10 @@
+Invoice Number,INV-CSV-702
+Vendor,CloudCSV Corp
+Bill To,DataBuyer
+Invoice Date,2026-11-02
+Currency,USD
+Description,Qty,Unit Price,Total
+Storage GB,10,15,150
+Subtotal,150
+Tax,15
+Grand Total,165

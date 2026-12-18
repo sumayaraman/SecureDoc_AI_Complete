@@ -1,0 +1,492 @@
+[
+  {
+    "filename": "pdf_clean_01.pdf",
+    "mime_type": "application/pdf",
+    "category": "digital_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-2026-101",
+      "supplier_name": "Nordic Cloud AB",
+      "customer_name": "Orion Retail",
+      "invoice_date": "2026-10-11",
+      "currency": "EUR",
+      "subtotal": 400.0,
+      "tax": 40.0,
+      "total": 440.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "pdf_clean_02.pdf",
+    "mime_type": "application/pdf",
+    "category": "digital_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-2026-102",
+      "supplier_name": "Delta Logistics Inc",
+      "customer_name": "Summit Health",
+      "invoice_date": "2026-10-12",
+      "currency": "GBP",
+      "subtotal": 500.0,
+      "tax": 50.0,
+      "total": 550.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "pdf_clean_03.pdf",
+    "mime_type": "application/pdf",
+    "category": "digital_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-2026-103",
+      "supplier_name": "Beacon Hardware Co",
+      "customer_name": "Vanguard Finance",
+      "invoice_date": "2026-10-13",
+      "currency": "BDT",
+      "subtotal": 600.0,
+      "tax": 60.0,
+      "total": 660.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "pdf_clean_04.pdf",
+    "mime_type": "application/pdf",
+    "category": "digital_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-2026-104",
+      "supplier_name": "Vertex Consulting",
+      "customer_name": "Acme Trading",
+      "invoice_date": "2026-10-14",
+      "currency": "USD",
+      "subtotal": 700.0,
+      "tax": 70.0,
+      "total": 770.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "pdf_clean_05.pdf",
+    "mime_type": "application/pdf",
+    "category": "digital_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-2026-105",
+      "supplier_name": "Apex Systems Ltd",
+      "customer_name": "Orion Retail",
+      "invoice_date": "2026-10-15",
+      "currency": "EUR",
+      "subtotal": 800.0,
+      "tax": 80.0,
+      "total": 880.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "pdf_clean_06.pdf",
+    "mime_type": "application/pdf",
+    "category": "digital_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-2026-106",
+      "supplier_name": "Nordic Cloud AB",
+      "customer_name": "Summit Health",
+      "invoice_date": "2026-10-16",
+      "currency": "GBP",
+      "subtotal": 900.0,
+      "tax": 90.0,
+      "total": 990.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "pdf_clean_07.pdf",
+    "mime_type": "application/pdf",
+    "category": "digital_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-2026-107",
+      "supplier_name": "Delta Logistics Inc",
+      "customer_name": "Vanguard Finance",
+      "invoice_date": "2026-10-17",
+      "currency": "BDT",
+      "subtotal": 1000.0,
+      "tax": 100.0,
+      "total": 1100.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "pdf_clean_08.pdf",
+    "mime_type": "application/pdf",
+    "category": "digital_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-2026-108",
+      "supplier_name": "Beacon Hardware Co",
+      "customer_name": "Acme Trading",
+      "invoice_date": "2026-10-18",
+      "currency": "USD",
+      "subtotal": 1100.0,
+      "tax": 110.0,
+      "total": 1210.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "pdf_clean_09.pdf",
+    "mime_type": "application/pdf",
+    "category": "digital_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-2026-109",
+      "supplier_name": "Vertex Consulting",
+      "customer_name": "Orion Retail",
+      "invoice_date": "2026-10-19",
+      "currency": "EUR",
+      "subtotal": 1200.0,
+      "tax": 120.0,
+      "total": 1320.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "pdf_clean_10.pdf",
+    "mime_type": "application/pdf",
+    "category": "digital_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-2026-110",
+      "supplier_name": "Apex Systems Ltd",
+      "customer_name": "Summit Health",
+      "invoice_date": "2026-10-20",
+      "currency": "GBP",
+      "subtotal": 1300.0,
+      "tax": 130.0,
+      "total": 1430.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "pdf_multipage_01.pdf",
+    "mime_type": "application/pdf",
+    "category": "multipage_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-MP-201",
+      "supplier_name": "Nordic Cloud AB",
+      "customer_name": "Orion Retail",
+      "invoice_date": "2026-11-01",
+      "currency": "USD",
+      "subtotal": 1000.0,
+      "tax": 100.0,
+      "total": 1100.0,
+      "items_count": 3
+    }
+  },
+  {
+    "filename": "pdf_multipage_02.pdf",
+    "mime_type": "application/pdf",
+    "category": "multipage_pdf",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-MP-202",
+      "supplier_name": "Delta Logistics Inc",
+      "customer_name": "Summit Health",
+      "invoice_date": "2026-11-02",
+      "currency": "USD",
+      "subtotal": 1000.0,
+      "tax": 100.0,
+      "total": 1100.0,
+      "items_count": 3
+    }
+  },
+  {
+    "filename": "pdf_mismatch_01.pdf",
+    "mime_type": "application/pdf",
+    "category": "validation_mismatch",
+    "expected_status": "NEEDS_REVIEW",
+    "ground_truth": {
+      "invoice_number": "INV-MIS-1",
+      "supplier_name": "Mismatch Ltd",
+      "customer_name": "Client A",
+      "invoice_date": "2026-10-20",
+      "currency": "USD",
+      "subtotal": 100.0,
+      "tax": 10.0,
+      "total": 250.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "pdf_missing_fields_02.pdf",
+    "mime_type": "application/pdf",
+    "category": "missing_fields",
+    "expected_status": "NEEDS_REVIEW",
+    "ground_truth": {
+      "invoice_number": null,
+      "supplier_name": null,
+      "customer_name": null,
+      "invoice_date": null,
+      "currency": "USD",
+      "subtotal": null,
+      "tax": null,
+      "total": 300.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "scan_noisy_01.png",
+    "mime_type": "image/png",
+    "category": "scanned_png",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-PNG-301",
+      "supplier_name": "Nordic Cloud AB",
+      "customer_name": null,
+      "invoice_date": "2026-10-22",
+      "currency": "USD",
+      "subtotal": 250.0,
+      "tax": 25.0,
+      "total": 275.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "scan_noisy_02.png",
+    "mime_type": "image/png",
+    "category": "scanned_png",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-PNG-302",
+      "supplier_name": "Delta Logistics Inc",
+      "customer_name": null,
+      "invoice_date": "2026-10-22",
+      "currency": "USD",
+      "subtotal": 250.0,
+      "tax": 25.0,
+      "total": 275.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "scan_noisy_03.png",
+    "mime_type": "image/png",
+    "category": "scanned_png",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-PNG-303",
+      "supplier_name": "Beacon Hardware Co",
+      "customer_name": null,
+      "invoice_date": "2026-10-22",
+      "currency": "USD",
+      "subtotal": 250.0,
+      "tax": 25.0,
+      "total": 275.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "scan_noisy_04.png",
+    "mime_type": "image/png",
+    "category": "scanned_png",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-PNG-304",
+      "supplier_name": "Vertex Consulting",
+      "customer_name": null,
+      "invoice_date": "2026-10-22",
+      "currency": "USD",
+      "subtotal": 250.0,
+      "tax": 25.0,
+      "total": 275.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "scan_single_01.tiff",
+    "mime_type": "image/tiff",
+    "category": "tiff",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-TIF-401",
+      "supplier_name": "TiffCorp",
+      "customer_name": null,
+      "invoice_date": "2026-10-23",
+      "currency": "USD",
+      "subtotal": 200.0,
+      "tax": 20.0,
+      "total": 220.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "scan_multiframe_02.tiff",
+    "mime_type": "image/tiff",
+    "category": "multiframe_tiff",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-TIF-402",
+      "supplier_name": "TiffCorp",
+      "customer_name": null,
+      "invoice_date": "2026-10-24",
+      "currency": "USD",
+      "subtotal": 300.0,
+      "tax": 30.0,
+      "total": 330.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "xlsx_clean_01.xlsx",
+    "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "category": "xlsx",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-XL-501",
+      "supplier_name": "ExcelPro Ltd",
+      "customer_name": "Beta Corp",
+      "invoice_date": "2026-10-25",
+      "currency": "USD",
+      "subtotal": 500.0,
+      "tax": 50.0,
+      "total": 550.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "xlsx_large_02.xlsx",
+    "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "category": "xlsx_large",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-XL-502",
+      "supplier_name": "BulkSupply Co",
+      "customer_name": "RetailMart",
+      "invoice_date": "2026-10-26",
+      "currency": "USD",
+      "subtotal": 750.0,
+      "tax": 75.0,
+      "total": 825.0,
+      "items_count": 15
+    }
+  },
+  {
+    "filename": "xlsx_multisheet_03.xlsx",
+    "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "category": "xlsx_multisheet",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-XL-503",
+      "supplier_name": "MultiSheet Inc",
+      "customer_name": "Omni Group",
+      "invoice_date": "2026-10-27",
+      "currency": "USD",
+      "subtotal": 300.0,
+      "tax": 30.0,
+      "total": 330.0,
+      "items_count": 2
+    }
+  },
+  {
+    "filename": "xlsx_uncached_formula_04.xlsx",
+    "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "category": "xlsx_uncached_formula",
+    "expected_status": "NEEDS_REVIEW",
+    "ground_truth": {
+      "invoice_number": "INV-XL-504",
+      "supplier_name": "FormulaCo",
+      "customer_name": null,
+      "invoice_date": "2026-10-28",
+      "currency": "USD",
+      "subtotal": null,
+      "tax": 20.0,
+      "total": 220.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "legacy_01.xls",
+    "mime_type": "application/vnd.ms-excel",
+    "category": "xls",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-XLS-601",
+      "supplier_name": "Legacy Vendor Ltd",
+      "customer_name": "Client X",
+      "invoice_date": "2026-10-21",
+      "currency": "USD",
+      "subtotal": 250.0,
+      "tax": 25.0,
+      "total": 275.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "legacy_02.xls",
+    "mime_type": "application/vnd.ms-excel",
+    "category": "xls",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-XLS-602",
+      "supplier_name": "Legacy Vendor Ltd",
+      "customer_name": "Client X",
+      "invoice_date": "2026-10-22",
+      "currency": "USD",
+      "subtotal": 250.0,
+      "tax": 25.0,
+      "total": 275.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "invoice_csv_01.csv",
+    "mime_type": "text/csv",
+    "category": "csv",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-CSV-701",
+      "supplier_name": "CloudCSV Corp",
+      "customer_name": "DataBuyer",
+      "invoice_date": "2026-11-01",
+      "currency": "USD",
+      "subtotal": 150.0,
+      "tax": 15.0,
+      "total": 165.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "invoice_csv_02.csv",
+    "mime_type": "text/csv",
+    "category": "csv",
+    "expected_status": "PROCESSED",
+    "ground_truth": {
+      "invoice_number": "INV-CSV-702",
+      "supplier_name": "CloudCSV Corp",
+      "customer_name": "DataBuyer",
+      "invoice_date": "2026-11-02",
+      "currency": "USD",
+      "subtotal": 150.0,
+      "tax": 15.0,
+      "total": 165.0,
+      "items_count": 1
+    }
+  },
+  {
+    "filename": "corrupt_01.pdf",
+    "mime_type": "application/pdf",
+    "category": "corrupted",
+    "expected_status": "FAILED",
+    "ground_truth": null
+  },
+  {
+    "filename": "monitoring_non_invoice.xlsx",
+    "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "category": "non_invoice",
+    "expected_status": "UNSUPPORTED",
+    "ground_truth": null
+  }
+]
