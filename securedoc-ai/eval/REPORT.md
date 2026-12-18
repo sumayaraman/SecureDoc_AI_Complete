@@ -81,7 +81,7 @@ Executed on `2026-12-18` via [eval/stress_test.py](stress_test.py) (`AI_PROVIDER
 - **Final Outcome:** `final_status = NEEDS_REVIEW`, `final_stage = COMPLETED`, `invoice_number = INV-SCALE-1000`, `extracted_total = 22000.0`, `extracted_items_count = 2000`, `error = null`
 - **API Responsiveness (`GET /health` every `1s` during processing):** `4` checks, `0` failures, max latency **`188.73 ms`**, `p95 = 188.73 ms`, `mean = 70.28 ms`
 
-*Note: These 1000 pages contained digital text only; a 1000-page scanned PDF requiring Tesseract OCR per page was not tested. With only ~`0.42 GB` free host RAM after the run, `search_service` stayed within `135.18 MB` RSS.*
+*Note: These 1000 pages contained digital text only; a 1000-page scanned PDF requiring Tesseract OCR per page was not tested. With only ~`0.42 GB` free host RAM after the run, `search_service` stayed within `135.18 MB` RSS. `INV-SCALE-1000` passed all validation checks (`valid = true`, `difference = 0.0`, `errors = []`) and landed in `NEEDS_REVIEW` because its `USD 22,000.00` total exceeded the `$5,000` manager-approval policy threshold (`approval_tier = MANAGER_REQUIRED` in `workflow_service.py`).*
 
 ## Rules vs. LLM Comparison (`2026-12-18`)
 
