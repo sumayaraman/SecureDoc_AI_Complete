@@ -12,8 +12,6 @@ import {
   Download,
   Save,
   ShieldAlert,
-  TrendingUp,
-  Building,
   Copy,
   Check,
   FileCode,
@@ -21,7 +19,7 @@ import {
   UserCheck,
   Plus,
   Trash2,
-  History
+  History,
 } from 'lucide-react';
 
 export default function InvoiceDetail() {
@@ -192,7 +190,7 @@ export default function InvoiceDetail() {
   if (busy) {
     return (
       <Shell>
-        <div className="py-20 text-center text-sm text-slate-500">Loading invoice intelligence...</div>
+        <div className="py-20 text-center text-sm text-[#A7F3D0]">Loading invoice intelligence...</div>
       </Shell>
     );
   }
@@ -200,7 +198,7 @@ export default function InvoiceDetail() {
   if (!invoice) {
     return (
       <Shell>
-        <div className="py-20 text-center text-slate-700">Invoice not found.</div>
+        <div className="py-20 text-center text-[#A7F3D0]">Invoice not found.</div>
       </Shell>
     );
   }
@@ -215,23 +213,25 @@ export default function InvoiceDetail() {
 
   return (
     <Shell>
-      <div className="flex items-center justify-between flex-wrap gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           onClick={() => router.back()}
-          className="flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-slate-800 transition"
+          className="flex items-center gap-2 text-sm font-semibold text-[#4ADE80] transition hover:text-white"
         >
           <ArrowLeft size={16} /> Back to invoices
         </button>
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex flex-wrap items-center gap-2">
           {invoice.extraction_method && (
             <Badge tone="blue">Extractor: {invoice.extraction_method}</Badge>
           )}
           <Badge
             tone={
-              invoice.status === 'PROCESSED'
+              invoice.status === 'PROCESSED' || invoice.status === 'COMPLETED'
                 ? 'green'
-                : invoice.status === 'DUPLICATE'
+                : invoice.status === 'DUPLICATE' || invoice.status === 'FAILED'
                 ? 'red'
+                : invoice.status === 'PROCESSING'
+                ? 'blue'
                 : 'amber'
             }
           >
@@ -244,20 +244,20 @@ export default function InvoiceDetail() {
 
       <div className="mt-4 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <p className="text-sm font-medium text-indigo-600">Invoice Review & Corrections</p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">
+          <p className="text-sm font-medium text-[#4ADE80]">Invoice Review & Corrections</p>
+          <h1 className="mt-1 text-2xl font-bold text-white">
             {invoice.invoice_number || 'Missing Invoice #'}
           </h1>
-          <p className="mt-1 text-sm text-slate-500">{invoice.filename || 'Document'}</p>
+          <p className="mt-1 text-sm text-[#A7F3D0]">{invoice.filename || 'Document'}</p>
         </div>
       </div>
 
       {feedback && (
         <div
-          className={`mt-4 rounded-xl p-3 text-sm font-medium border ${
+          className={`mt-4 rounded-xl border p-3 text-sm font-medium ${
             feedback.success
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
+              ? 'border-[#22C55E] bg-[#052E16] text-[#4ADE80]'
+              : 'border-[#EF4444] bg-[#EF4444]/20 text-[#FCA5A5]'
           }`}
         >
           {feedback.text}
@@ -265,29 +265,28 @@ export default function InvoiceDetail() {
       )}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_1.2fr]">
-        {/* Left Column */}
         <div className="space-y-6">
-          <Card className="overflow-hidden border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/50 p-4">
-              <span className="font-bold text-sm text-slate-800">Original Document</span>
+          <Card className="overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#22C55E]/35 bg-[#022C22] p-4">
+              <span className="text-sm font-bold text-white">Original Document</span>
               <button
                 onClick={() =>
                   downloadBlob(`/documents/${invoice.document_id}/download`, invoice.filename || 'invoice')
                 }
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4ADE80] transition hover:text-white"
               >
                 <Download size={14} /> Download File
               </button>
             </div>
-            <div className="grid min-h-[220px] place-items-center bg-slate-50/30 p-6 text-center text-sm text-slate-500">
+            <div className="grid min-h-[220px] place-items-center bg-[#022C22]/50 p-6 text-center text-sm text-[#A7F3D0]">
               <div>
-                <p className="font-semibold text-slate-700">{invoice.filename}</p>
-                <p className="text-xs text-slate-400 mt-1">Confidence: {Number(invoice.confidence || 0).toFixed(0)}%</p>
+                <p className="font-semibold text-white">{invoice.filename}</p>
+                <p className="mt-1 text-xs text-[#6EE7B7]/80">Confidence: {Number(invoice.confidence || 0).toFixed(0)}%</p>
                 <button
                   onClick={() =>
                     downloadBlob(`/documents/${invoice.document_id}/download`, invoice.filename || 'invoice')
                   }
-                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2 text-xs font-semibold text-black transition hover:bg-[#4ADE80]"
                 >
                   <Download size={14} /> Download Original
                 </button>
@@ -295,33 +294,35 @@ export default function InvoiceDetail() {
             </div>
           </Card>
 
-          {/* Validation & Uncertain Fields */}
-          <Card className="p-5 border border-slate-200">
-            <h2 className="font-bold text-slate-900 text-base">Validation & Review Flags</h2>
+          <Card className="p-5">
+            <h2 className="text-base font-bold text-white">Validation & Review Flags</h2>
             <div className="mt-4 flex items-start gap-3">
               {invoice.validation?.valid ? (
-                <CheckCircle2 size={22} className="text-emerald-600 shrink-0" />
+                <CheckCircle2 size={22} className="shrink-0 text-[#4ADE80]" />
               ) : (
-                <AlertTriangle size={22} className="text-amber-600 shrink-0" />
+                <AlertTriangle size={22} className="shrink-0 text-[#F59E0B]" />
               )}
-              <div className="space-y-2 flex-1">
-                <p className="font-bold text-sm text-slate-900">
+              <div className="flex-1 space-y-2">
+                <p className="text-sm font-bold text-white">
                   {invoice.validation?.valid ? 'All Validation Checks Passed' : 'Manual Review Required'}
                 </p>
                 {validationErrors.length > 0 ? (
-                  <ul className="list-disc list-inside space-y-1 text-xs text-amber-800 bg-amber-50/80 border border-amber-200 rounded-xl p-3">
+                  <ul className="list-inside list-disc space-y-1 rounded-xl border border-[#F59E0B]/70 bg-[#022C22] p-3 text-xs text-[#FCD34D]">
                     {validationErrors.map((err, idx) => (
                       <li key={idx}>{err}</li>
                     ))}
                   </ul>
                 ) : (
-                  <p className="text-xs text-slate-500">{invoice.validation?.message || 'Validated successfully.'}</p>
+                  <p className="text-xs text-[#A7F3D0]">{invoice.validation?.message || 'Validated successfully.'}</p>
                 )}
                 {uncertainFields.length > 0 && (
-                  <div className="text-xs text-slate-600 pt-1">
+                  <div className="pt-1 text-xs text-[#D1FAE5]">
                     <span className="font-semibold">Uncertain / Missing Fields:</span>{' '}
                     {uncertainFields.map((f, i) => (
-                      <span key={i} className="inline-block mr-1.5 mt-1 rounded bg-slate-100 px-2 py-0.5 text-[11px] font-mono text-slate-700">
+                      <span
+                        key={i}
+                        className="mr-1.5 mt-1 inline-block rounded border border-[#22C55E]/50 bg-[#022C22] px-2 py-0.5 font-mono text-[11px] text-[#4ADE80]"
+                      >
                         {f}
                       </span>
                     ))}
@@ -333,7 +334,7 @@ export default function InvoiceDetail() {
               {invoice.status === 'NEEDS_REVIEW' && (
                 <button
                   onClick={() => handleReview(true)}
-                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 transition"
+                  className="rounded-xl bg-[#22C55E] px-4 py-2 text-xs font-semibold text-black transition hover:bg-[#4ADE80]"
                 >
                   Approve Invoice
                 </button>
@@ -341,7 +342,7 @@ export default function InvoiceDetail() {
               {invoice.status === 'PROCESSED' && (
                 <button
                   onClick={() => handleReview(false)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
+                  className="rounded-xl border border-[#22C55E] bg-transparent px-4 py-2 text-xs font-semibold text-[#4ADE80] transition hover:bg-[#022C22]"
                 >
                   Re-open for Review
                 </button>
@@ -349,20 +350,19 @@ export default function InvoiceDetail() {
             </div>
           </Card>
 
-          {/* Correction History */}
           {corrections.length > 0 && (
-            <Card className="p-5 border border-slate-200">
+            <Card className="p-5">
               <div className="flex items-center gap-2">
-                <History size={18} className="text-indigo-600" />
-                <h2 className="font-bold text-slate-900 text-base">Correction History</h2>
+                <History size={18} className="text-[#4ADE80]" />
+                <h2 className="text-base font-bold text-white">Correction History</h2>
               </div>
-              <div className="mt-3 space-y-2 max-h-48 overflow-y-auto">
+              <div className="mt-3 max-h-48 space-y-2 overflow-y-auto">
                 {corrections.map((c: any) => (
-                  <div key={c.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs">
-                    <div className="text-[11px] text-slate-400 mb-1">
+                  <div key={c.id} className="rounded-xl border border-[#22C55E]/40 bg-[#022C22] p-3 text-xs">
+                    <div className="mb-1 text-[11px] text-[#6EE7B7]/75">
                       {new Date(c.created_at).toLocaleString()}
                     </div>
-                    <pre className="text-[11px] font-mono text-slate-700 whitespace-pre-wrap">
+                    <pre className="whitespace-pre-wrap font-mono text-[11px] text-[#D1FAE5]">
                       {JSON.stringify(c.changes)}
                     </pre>
                   </div>
@@ -371,25 +371,24 @@ export default function InvoiceDetail() {
             </Card>
           )}
 
-          {/* Vendor Intelligence */}
-          <Card className="p-5 border border-slate-200">
+          <Card className="p-5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ShieldAlert size={20} className="text-indigo-600" />
-                <h2 className="font-bold text-slate-900 text-base">Vendor Intelligence</h2>
+                <ShieldAlert size={20} className="text-[#4ADE80]" />
+                <h2 className="text-base font-bold text-white">Vendor Intelligence</h2>
               </div>
-              <span className="text-xs text-slate-400">{anomalies.length} alerts</span>
+              <span className="text-xs text-[#6EE7B7]/80">{anomalies.length} alerts</span>
             </div>
             {anomalies.length === 0 ? (
-              <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-xs text-emerald-800 flex items-center gap-2">
-                <ShieldCheck size={18} className="text-emerald-600 shrink-0" />
+              <div className="mt-3 flex items-center gap-2 rounded-xl border border-[#22C55E]/60 bg-[#022C22] p-3 text-xs text-[#A7F3D0]">
+                <ShieldCheck size={18} className="shrink-0 text-[#4ADE80]" />
                 <span>No vendor anomalies detected.</span>
               </div>
             ) : (
               <div className="mt-3 space-y-2">
                 {anomalies.map((a: any, idx: number) => (
-                  <div key={idx} className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900">
-                    <p className="font-bold">{a.title}</p>
+                  <div key={idx} className="rounded-xl border border-[#F59E0B]/70 bg-[#022C22] p-3 text-xs text-[#FCD34D]">
+                    <p className="font-bold text-white">{a.title}</p>
                     <p className="mt-0.5">{a.description}</p>
                   </div>
                 ))}
@@ -397,26 +396,26 @@ export default function InvoiceDetail() {
             )}
           </Card>
 
-          <Card className="p-5 border border-slate-200">
+          <Card className="p-5">
             <div className="flex items-center gap-2">
-              <UserCheck size={18} className="text-indigo-600" />
-              <h2 className="font-bold text-slate-900 text-base">Approval Tier</h2>
+              <UserCheck size={18} className="text-[#4ADE80]" />
+              <h2 className="text-base font-bold text-white">Approval Tier</h2>
             </div>
-            <p className="mt-2 text-xs text-slate-600">
-              <b>{workflow.approval_tier || 'STANDARD'}</b> — {workflow.threshold_note || 'Standard review policy.'}
+            <p className="mt-2 text-xs text-[#A7F3D0]">
+              <b className="text-white">{workflow.approval_tier || 'STANDARD'}</b> —{' '}
+              {workflow.threshold_note || 'Standard review policy.'}
             </p>
           </Card>
         </div>
 
-        {/* Right Column: Editable Fields, Editable Line Items, ERP */}
         <div className="space-y-6">
-          <Card className="p-5 border border-slate-200">
+          <Card className="p-5">
             <div className="flex items-center justify-between">
-              <h2 className="font-bold text-slate-900 text-base">Extracted Invoice Fields</h2>
+              <h2 className="text-base font-bold text-white">Extracted Invoice Fields</h2>
               <button
                 onClick={handleSave}
                 disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50 transition"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#22C55E] px-4 py-2 text-xs font-semibold text-black transition hover:bg-[#4ADE80] disabled:opacity-50"
               >
                 <Save size={14} /> {saving ? 'Saving...' : 'Save & Re-validate'}
               </button>
@@ -436,27 +435,26 @@ export default function InvoiceDetail() {
                 ['amount', 'Grand Total'],
               ].map(([key, label]) => (
                 <label key={key} className="text-xs">
-                  <span className="mb-1 block font-medium text-slate-500">{label}</span>
+                  <span className="mb-1 block font-medium text-[#A7F3D0]">{label}</span>
                   <input
                     type="text"
                     placeholder="Missing (null)"
                     value={invoice[key] ?? ''}
                     onChange={e => updateField(key, e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-full rounded-xl border border-[#22C55E]/70 bg-[#022C22] px-3 py-2 text-sm text-white placeholder-[#6EE7B7]/50 focus:border-[#4ADE80] focus:outline-none focus:ring-2 focus:ring-[#4ADE80]"
                   />
                 </label>
               ))}
             </div>
           </Card>
 
-          {/* Editable Line Items */}
-          <Card className="p-5 border border-slate-200">
+          <Card className="p-5">
             <div className="flex items-center justify-between">
-              <h2 className="font-bold text-slate-900 text-base">Line Items ({editableItems.length})</h2>
+              <h2 className="text-base font-bold text-white">Line Items ({editableItems.length})</h2>
               <button
                 type="button"
                 onClick={addLineItem}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-xl border border-[#22C55E] bg-transparent px-3 py-1.5 text-xs font-semibold text-[#4ADE80] transition hover:bg-[#022C22]"
               >
                 <Plus size={14} /> Add Line Item
               </button>
@@ -464,7 +462,7 @@ export default function InvoiceDetail() {
 
             {editableItems.length > 0 ? (
               <div className="mt-4 space-y-2">
-                <div className="grid grid-cols-[1fr_70px_90px_90px_32px] gap-2 px-1 text-[11px] font-bold text-slate-500 uppercase">
+                <div className="grid grid-cols-[1fr_70px_90px_90px_32px] gap-2 px-1 text-[11px] font-bold uppercase text-[#A7F3D0]">
                   <span>Description</span>
                   <span className="text-right">Qty</span>
                   <span className="text-right">Price</span>
@@ -472,38 +470,38 @@ export default function InvoiceDetail() {
                   <span />
                 </div>
                 {editableItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-[1fr_70px_90px_90px_32px] gap-2 items-center">
+                  <div key={idx} className="grid grid-cols-[1fr_70px_90px_90px_32px] items-center gap-2">
                     <input
                       value={item.description ?? ''}
                       onChange={e => updateLineItem(idx, 'description', e.target.value)}
-                      className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                      className="rounded-xl border border-[#22C55E]/70 bg-[#022C22] px-2.5 py-1.5 text-xs text-white focus:border-[#4ADE80] focus:outline-none focus:ring-2 focus:ring-[#4ADE80]"
                     />
                     <input
                       type="number"
                       step="any"
                       value={item.quantity ?? 1}
                       onChange={e => updateLineItem(idx, 'quantity', e.target.value)}
-                      className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs text-right"
+                      className="rounded-xl border border-[#22C55E]/70 bg-[#022C22] px-2 py-1.5 text-right text-xs text-white focus:border-[#4ADE80] focus:outline-none focus:ring-2 focus:ring-[#4ADE80]"
                     />
                     <input
                       type="number"
                       step="any"
                       value={item.unit_price ?? 0}
                       onChange={e => updateLineItem(idx, 'unit_price', e.target.value)}
-                      className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs text-right"
+                      className="rounded-xl border border-[#22C55E]/70 bg-[#022C22] px-2 py-1.5 text-right text-xs text-white focus:border-[#4ADE80] focus:outline-none focus:ring-2 focus:ring-[#4ADE80]"
                     />
                     <input
                       type="number"
                       step="any"
                       value={item.total ?? 0}
                       onChange={e => updateLineItem(idx, 'total', e.target.value)}
-                      className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs text-right font-semibold"
+                      className="rounded-xl border border-[#22C55E]/70 bg-[#022C22] px-2 py-1.5 text-right text-xs font-semibold text-[#4ADE80] focus:border-[#4ADE80] focus:outline-none focus:ring-2 focus:ring-[#4ADE80]"
                     />
                     <button
                       type="button"
                       onClick={() => removeLineItem(idx)}
                       aria-label="Delete line item"
-                      className="p-1.5 text-slate-400 hover:text-rose-600"
+                      className="p-1.5 text-[#6EE7B7]/75 transition hover:text-[#EF4444]"
                     >
                       <Trash2 size={14} />
                     </button>
@@ -511,43 +509,45 @@ export default function InvoiceDetail() {
                 ))}
               </div>
             ) : (
-              <p className="mt-3 text-xs text-slate-400">No line items extracted. Add items manually if needed.</p>
+              <p className="mt-3 text-xs text-[#6EE7B7]/75">No line items extracted. Add items manually if needed.</p>
             )}
           </Card>
 
-          {/* ERP Sync Card */}
-          <Card className="p-5 border border-slate-200">
+          <Card className="p-5">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="font-bold text-slate-900 text-base">ERP & Accounting Sync</h2>
-                <p className="text-xs text-slate-500 mt-0.5">Export or push approved invoices</p>
+                <h2 className="text-base font-bold text-white">ERP & Accounting Sync</h2>
+                <p className="mt-0.5 text-xs text-[#6EE7B7]/80">Export or push approved invoices</p>
               </div>
               <Badge tone="purple">ENTERPRISE ERP</Badge>
             </div>
             {syncMessage && (
               <div
-                className={`mt-4 rounded-xl p-3 text-xs font-medium border ${
+                className={`mt-4 rounded-xl border p-3 text-xs font-medium ${
                   syncMessage.success
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                    ? 'border-[#22C55E] bg-[#022C22] text-[#4ADE80]'
+                    : 'border-[#EF4444] bg-[#EF4444]/20 text-[#FCA5A5]'
                 }`}
               >
                 {syncMessage.text}
               </div>
             )}
-            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {[
                 { name: 'QuickBooks', key: 'quickbooks' },
                 { name: 'Xero', key: 'xero' },
                 { name: 'SAP', key: 'sap' },
                 { name: 'NetSuite', key: 'netsuite' },
               ].map(erp => (
-                <div key={erp.key} className="rounded-xl border border-slate-200 p-3 bg-white flex flex-col justify-between">
+                <div
+                  key={erp.key}
+                  className="flex flex-col justify-between rounded-xl border border-[#22C55E]/60 bg-[#022C22] p-3"
+                >
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-slate-800">{erp.name}</span>
+                    <span className="text-xs font-bold text-white">{erp.name}</span>
                     <button
                       onClick={() => handleViewErpPayload(erp.key)}
-                      className="text-[11px] text-slate-400 hover:text-indigo-600 transition"
+                      className="text-[11px] text-[#A7F3D0] transition hover:text-[#4ADE80]"
                       title="Inspect JSON Payload"
                     >
                       <FileCode size={14} />
@@ -556,7 +556,7 @@ export default function InvoiceDetail() {
                   <button
                     onClick={() => handleSyncErp(erp.key)}
                     disabled={syncing !== null || !isProcessed}
-                    className="mt-3 w-full rounded-lg bg-slate-900 py-1.5 text-[11px] font-semibold text-white hover:bg-slate-800 disabled:opacity-50 transition"
+                    className="mt-3 w-full rounded-xl bg-[#22C55E] py-1.5 text-[11px] font-semibold text-black transition hover:bg-[#4ADE80] disabled:opacity-50"
                   >
                     {syncing === erp.key ? 'Syncing...' : '1-Click Sync'}
                   </button>
@@ -564,11 +564,14 @@ export default function InvoiceDetail() {
               ))}
             </div>
             {erpSyncs.length > 0 && (
-              <div className="mt-4 border-t border-slate-100 pt-3 space-y-1.5">
+              <div className="mt-4 space-y-1.5 border-t border-[#22C55E]/35 pt-3">
                 {erpSyncs.map((s: any) => (
-                  <div key={s.id} className="flex items-center justify-between text-[11px] bg-slate-50 p-2 rounded-lg">
-                    <span className="font-semibold text-slate-700 uppercase">{s.system}</span>
-                    <span className="text-slate-500">{s.reference_id}</span>
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between rounded-lg border border-[#22C55E]/40 bg-[#022C22] p-2 text-[11px]"
+                  >
+                    <span className="font-semibold uppercase text-white">{s.system}</span>
+                    <span className="text-[#A7F3D0]">{s.reference_id}</span>
                     <Badge tone={s.status === 'SUCCESS' ? 'green' : 'red'}>{s.status}</Badge>
                   </div>
                 ))}
@@ -579,33 +582,36 @@ export default function InvoiceDetail() {
       </div>
 
       {activeErpModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-sm p-4">
-          <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl border border-slate-200">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-xl border border-[#22C55E] bg-gradient-to-br from-[#052E16] to-[#064E3B] p-6 shadow-glow">
+            <div className="flex items-center justify-between border-b border-[#22C55E]/35 pb-3">
               <div className="flex items-center gap-2">
-                <FileCode size={20} className="text-indigo-600" />
-                <h3 className="font-bold text-slate-900">{activeErpModal.toUpperCase()} Export Payload</h3>
+                <FileCode size={20} className="text-[#4ADE80]" />
+                <h3 className="font-bold text-white">{activeErpModal.toUpperCase()} Export Payload</h3>
               </div>
-              <button onClick={() => setActiveErpModal(null)} className="text-sm font-semibold text-slate-400 hover:text-slate-600">
+              <button
+                onClick={() => setActiveErpModal(null)}
+                className="text-sm font-semibold text-[#A7F3D0] transition hover:text-white"
+              >
                 ✕ Close
               </button>
             </div>
             <div className="mt-4">
-              <pre className="max-h-80 overflow-auto rounded-xl bg-slate-950 p-4 text-xs font-mono text-emerald-400">
+              <pre className="max-h-80 overflow-auto rounded-xl border border-[#22C55E]/50 bg-black p-4 font-mono text-xs text-[#4ADE80]">
                 {erpPayload ? JSON.stringify(erpPayload, null, 2) : 'Loading payload...'}
               </pre>
             </div>
-            <div className="mt-5 flex items-center justify-between pt-3 border-t border-slate-100">
+            <div className="mt-5 flex items-center justify-between border-t border-[#22C55E]/35 pt-3">
               <button
                 onClick={handleCopyPayload}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#22C55E] bg-transparent px-4 py-2 text-xs font-semibold text-[#4ADE80] transition hover:bg-[#022C22]"
               >
-                {copiedPayload ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} />}
+                {copiedPayload ? <Check size={14} className="text-[#4ADE80]" /> : <Copy size={14} />}
                 {copiedPayload ? 'Copied!' : 'Copy JSON'}
               </button>
               <button
                 onClick={() => handleDownloadPayload(activeErpModal)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#22C55E] px-4 py-2 text-xs font-semibold text-black transition hover:bg-[#4ADE80]"
               >
                 <Download size={14} /> Download JSON
               </button>

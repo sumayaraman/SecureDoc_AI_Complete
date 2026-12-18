@@ -236,7 +236,6 @@ export default function Upload() {
       const uploadRes = await uploadFile(item.file);
       const statusUpper = String(uploadRes.status || '').toUpperCase();
 
-      // Handle ZIP batch response by expanding each extracted file into its own processing card
       if (uploadRes.is_batch && Array.isArray(uploadRes.items)) {
         const batchChildren: UploadItem[] = uploadRes.items.map((child: any, idx: number) => {
           const flags = detectFlags(child.filename || `batch-item-${idx}`);
@@ -368,14 +367,13 @@ export default function Upload() {
   return (
     <Shell>
       <div>
-        <p className="text-sm font-medium text-indigo-600">Document intake</p>
-        <h1 className="mt-1 text-2xl font-bold">Upload invoices</h1>
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="text-sm font-medium text-[#4ADE80]">Document intake</p>
+        <h1 className="mt-1 text-2xl font-bold text-white">Upload invoices</h1>
+        <p className="mt-1 text-sm text-[#A7F3D0]">
           SecureDoc AI extracts text, performs OCR, detects invoice fields, and verifies calculations asynchronously.
         </p>
       </div>
 
-      {/* Drag & Drop Upload Zone */}
       <Card
         onDragOver={(e: DragEvent<HTMLDivElement>) => {
           e.preventDefault();
@@ -392,8 +390,8 @@ export default function Upload() {
         }}
         className={`mt-6 border-2 border-dashed p-10 text-center transition-all duration-200 ${
           isDragging
-            ? 'border-indigo-500 bg-indigo-50/70 scale-[1.01]'
-            : 'border-slate-200 hover:border-indigo-300 hover:bg-slate-50/50'
+            ? 'scale-[1.01] border-[#4ADE80] bg-[#064E3B] shadow-glow'
+            : 'border-[#22C55E] hover:border-[#4ADE80]'
         }`}
       >
         <input
@@ -410,40 +408,39 @@ export default function Upload() {
         />
 
         <div
-          className={`mx-auto grid h-16 w-16 place-items-center rounded-2xl transition-transform duration-200 ${
-            isDragging ? 'bg-indigo-600 text-white scale-110' : 'bg-indigo-50 text-indigo-600'
+          className={`mx-auto grid h-16 w-16 place-items-center rounded-xl border border-[#22C55E] transition-transform duration-200 ${
+            isDragging ? 'scale-110 bg-[#22C55E] text-black' : 'bg-[#022C22] text-[#4ADE80]'
           }`}
         >
           <UploadCloud size={32} />
         </div>
 
-        <p className="mt-4 font-bold text-slate-800 text-base">
+        <p className="mt-4 text-base font-bold text-white">
           {isDragging ? 'Release to upload invoices' : 'Drop invoices here or browse'}
         </p>
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="mt-1 text-sm text-[#A7F3D0]">
           Supports PDF, JPG, PNG, TIFF, Excel (.xlsx, .xls), CSV, and ZIP batches
         </p>
 
         <button
           onClick={() => ref.current?.click()}
-          className="mt-5 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 active:scale-95 transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+          className="mt-5 rounded-xl bg-[#22C55E] px-5 py-2.5 text-sm font-semibold text-black transition-all hover:bg-[#4ADE80] focus:outline-none focus:ring-2 focus:ring-[#4ADE80] active:scale-95"
         >
           Choose files
         </button>
       </Card>
 
-      {/* Uploaded Documents List */}
       {items.length > 0 && (
         <div className="mt-8 space-y-6">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-slate-800">
+            <h2 className="text-lg font-bold text-white">
               {items.some(i => i.status === 'uploading' || i.status === 'extracting' || i.status === 'validating')
                 ? `Processing Queue (${items.length} ${items.length === 1 ? 'document' : 'documents'})`
                 : `Uploaded Documents (${items.length} ${items.length === 1 ? 'document' : 'documents'})`}
             </h2>
             <button
               onClick={() => ref.current?.click()}
-              className="text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+              className="text-xs font-semibold text-[#4ADE80] hover:underline"
             >
               + Upload more
             </button>
@@ -456,52 +453,48 @@ export default function Upload() {
               item.status === 'validating';
 
             return (
-              <Card
-                key={item.id}
-                className="overflow-hidden border border-slate-200 shadow-sm animate-pop-in"
-              >
-                <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
-                  {/* Left Column */}
-                  <div className="p-5 bg-slate-50/60 flex flex-col justify-between">
+              <Card key={item.id} className="animate-pop-in overflow-hidden">
+                <div className="grid grid-cols-1 divide-y divide-[#22C55E]/30 lg:grid-cols-[280px_1fr] lg:divide-x lg:divide-y-0">
+                  <div className="flex flex-col justify-between bg-[#022C22]/70 p-5">
                     <div>
                       <div className="flex items-center gap-2 overflow-hidden">
                         {item.isExcel ? (
-                          <FileSpreadsheet size={18} className="text-emerald-600 shrink-0" />
+                          <FileSpreadsheet size={18} className="shrink-0 text-[#4ADE80]" />
                         ) : (
-                          <FileText size={18} className="text-indigo-600 shrink-0" />
+                          <FileText size={18} className="shrink-0 text-[#4ADE80]" />
                         )}
-                        <p className="text-sm font-semibold text-slate-800 truncate" title={item.filename}>
+                        <p className="truncate text-sm font-semibold text-white" title={item.filename}>
                           {item.filename}
                         </p>
                       </div>
-                      <p className="text-xs text-slate-400 mt-1">
+                      <p className="mt-1 text-xs text-[#6EE7B7]/80">
                         {item.fileSize > 0 ? `${(item.fileSize / 1024).toFixed(0)} KB • ` : ''}
                         {item.isPdf ? 'PDF' : item.isImage ? 'Image' : item.isExcel ? 'Spreadsheet' : 'Document'}
                       </p>
 
                       <div className="mt-4">
                         {item.isImage && item.previewUrl && !item.filename.toLowerCase().match(/\.tiff?$/) ? (
-                          <div className="h-44 w-full rounded-xl border border-slate-200 bg-white p-1 overflow-hidden flex items-center justify-center">
+                          <div className="flex h-44 w-full items-center justify-center overflow-hidden rounded-xl border border-[#22C55E]/60 bg-black p-1">
                             <img src={item.previewUrl} alt={item.filename} className="max-h-full max-w-full object-contain" />
                           </div>
                         ) : item.isExcel ? (
-                          <div className="h-44 w-full rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 flex flex-col items-center justify-center text-center">
-                            <div className="h-12 w-12 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center mb-2 shadow-sm">
+                          <div className="flex h-44 w-full flex-col items-center justify-center rounded-xl border border-[#22C55E]/60 bg-[#052E16] p-4 text-center">
+                            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl border border-[#22C55E]/50 bg-[#022C22] text-[#4ADE80]">
                               <FileSpreadsheet size={28} />
                             </div>
-                            <span className="text-xs font-bold text-emerald-950">Spreadsheet Document</span>
+                            <span className="text-xs font-bold text-white">Spreadsheet Document</span>
                             {item.result?.sheet_name && (
-                              <span className="mt-2 inline-flex items-center rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                              <span className="mt-2 inline-flex items-center rounded-full bg-[#22C55E] px-2.5 py-0.5 text-[10px] font-bold text-black">
                                 Sheet: {item.result.sheet_name}
                               </span>
                             )}
                           </div>
                         ) : (
-                          <div className="h-44 w-full rounded-xl border border-slate-200 bg-white p-4 flex flex-col items-center justify-center text-center">
-                            <div className="h-12 w-12 rounded-xl bg-red-50 text-red-600 flex items-center justify-center mb-2">
+                          <div className="flex h-44 w-full flex-col items-center justify-center rounded-xl border border-[#22C55E]/60 bg-[#052E16] p-4 text-center">
+                            <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-xl border border-[#22C55E]/50 bg-[#022C22] text-[#4ADE80]">
                               <FileText size={28} />
                             </div>
-                            <span className="text-xs font-semibold text-slate-700">
+                            <span className="text-xs font-semibold text-white">
                               {item.isImage ? 'TIFF Image Document' : 'PDF Document'}
                             </span>
                             {item.previewUrl && item.isPdf && (
@@ -509,7 +502,7 @@ export default function Upload() {
                                 href={item.previewUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-800"
+                                className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#4ADE80] hover:underline"
                               >
                                 <Eye size={12} /> Preview in browser
                               </a>
@@ -519,94 +512,100 @@ export default function Upload() {
                       </div>
                     </div>
 
-                    <div className="mt-4 pt-3 border-t border-slate-200/60 flex items-center justify-between text-xs text-slate-500">
+                    <div className="mt-4 flex items-center justify-between border-t border-[#22C55E]/30 pt-3 text-xs text-[#6EE7B7]/80">
                       <span>Status</span>
-                      <span className="font-semibold uppercase tracking-wider text-[11px]">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-white">
                         {item.status.replace('_', ' ')}
                       </span>
                     </div>
                   </div>
 
-                  {/* Right Column */}
                   <div className="p-6">
                     {isProcessing && (
                       <div className="space-y-5">
                         <div className="flex items-center justify-between">
                           <div>
-                            <h3 className="font-bold text-slate-900 text-base">Processing document</h3>
-                            <p className="text-xs text-slate-500 mt-0.5">{item.stageText}</p>
+                            <h3 className="text-base font-bold text-white">Processing document</h3>
+                            <p className="mt-0.5 text-xs text-[#A7F3D0]">{item.stageText}</p>
                           </div>
-                          <Badge tone="blue">{item.progress}%</Badge>
+                          <Badge tone={item.backendStage === 'UPLOADED' || item.backendStage === 'QUEUED' ? 'slate' : 'blue'}>
+                            {item.progress}%
+                          </Badge>
                         </div>
 
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#022C22]">
                           <div
-                            className="h-full bg-indigo-600 transition-all duration-300"
+                            className="animate-shimmer h-full transition-all duration-300"
                             style={{ width: `${Math.max(8, item.progress)}%` }}
                           />
                         </div>
 
                         <div className="space-y-3 pt-2 text-sm">
                           <div className="flex items-center gap-3">
-                            <CheckCircle2 size={18} className="text-emerald-500 shrink-0" />
-                            <span className="text-slate-700 font-medium">File validated & queued</span>
+                            <CheckCircle2 size={18} className="shrink-0 text-[#4ADE80]" />
+                            <span className="font-medium text-[#D1FAE5]">File validated & queued</span>
                           </div>
                           <div className="flex items-center gap-3">
-                            <div className="h-4 w-4 rounded-full bg-indigo-600 flex items-center justify-center animate-subtle-glow shrink-0">
-                              <div className="h-1.5 w-1.5 rounded-full bg-white animate-pulse-dot" />
+                            <div className="animate-subtle-glow flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#38BDF8]">
+                              <div className="animate-pulse-dot h-1.5 w-1.5 rounded-full bg-black" />
                             </div>
-                            <span className="text-indigo-600 font-semibold">{item.stageText}</span>
+                            <span className="font-semibold text-[#38BDF8]">{item.stageText}</span>
                           </div>
                         </div>
                       </div>
                     )}
 
                     {item.status === 'completed' && item.result && (
-                      <div className="space-y-5 animate-pop-in">
+                      <div className="animate-pop-in space-y-5">
                         <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2 text-emerald-600 font-bold text-base">
-                            <CheckCircle2 size={22} className="text-emerald-500" />
+                          <div className="flex items-center gap-2 text-base font-bold text-[#4ADE80]">
+                            <CheckCircle2 size={22} className="text-[#4ADE80]" />
                             <span>Invoice processed successfully</span>
                           </div>
                           <Badge tone="green">PROCESSED</Badge>
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                        <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#22C55E]/50 bg-[#022C22] p-4 sm:grid-cols-4">
                           <div>
-                            <span className="block text-[11px] font-medium text-slate-400 uppercase">Invoice #</span>
-                            <span className="font-bold text-slate-800 text-sm">{item.result.invoice_number || 'Missing'}</span>
+                            <span className="block text-[11px] font-medium uppercase text-[#6EE7B7]/80">Invoice #</span>
+                            <span className="text-sm font-bold text-white">{item.result.invoice_number || 'Missing'}</span>
                           </div>
                           <div>
-                            <span className="block text-[11px] font-medium text-slate-400 uppercase">Supplier</span>
-                            <span className="font-bold text-slate-800 text-sm truncate block">{item.result.vendor || 'Missing'}</span>
+                            <span className="block text-[11px] font-medium uppercase text-[#6EE7B7]/80">Supplier</span>
+                            <span className="block truncate text-sm font-bold text-white">{item.result.vendor || 'Missing'}</span>
                           </div>
                           <div>
-                            <span className="block text-[11px] font-medium text-slate-400 uppercase">Date</span>
-                            <span className="font-bold text-slate-800 text-sm">{item.result.date || 'Missing'}</span>
+                            <span className="block text-[11px] font-medium uppercase text-[#6EE7B7]/80">Date</span>
+                            <span className="text-sm font-bold text-white">{item.result.date || 'Missing'}</span>
                           </div>
                           <div>
-                            <span className="block text-[11px] font-medium text-slate-400 uppercase">Total</span>
-                            <span className="font-extrabold text-emerald-600 text-sm">
+                            <span className="block text-[11px] font-medium uppercase text-[#6EE7B7]/80">Total</span>
+                            <span className="text-sm font-extrabold text-[#4ADE80]">
                               {fmtMoney(item.result.amount, item.result.currency)}
                             </span>
                           </div>
                         </div>
 
                         {item.result.items && item.result.items.length > 0 && (
-                          <div className="border-t border-slate-100 pt-3">
+                          <div className="border-t border-[#22C55E]/30 pt-3">
                             <button
                               onClick={() => toggleLineItems(item.id)}
-                              className="flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800"
+                              className="flex items-center gap-1.5 text-xs font-semibold text-[#4ADE80] hover:underline"
                             >
                               {showItemsMap[item.id] ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                               {showItemsMap[item.id] ? 'Hide' : 'Show'} Extracted Line Items ({item.result.items.length})
                             </button>
                             {showItemsMap[item.id] && (
-                              <div className="mt-3 space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-100 text-xs">
+                              <div className="mt-3 space-y-2 rounded-xl border border-[#22C55E]/40 bg-[#022C22] p-3 text-xs">
                                 {item.result.items.map((it: any, idx: number) => (
-                                  <div key={idx} className="flex justify-between items-center py-1 border-b border-slate-200/50 last:border-none">
-                                    <span className="font-medium text-slate-700">{it.description} × {it.quantity}</span>
-                                    <span className="font-bold text-slate-900">
+                                  <div
+                                    key={idx}
+                                    className="flex items-center justify-between border-b border-[#22C55E]/25 py-1 last:border-none"
+                                  >
+                                    <span className="font-medium text-[#D1FAE5]">
+                                      {it.description} × {it.quantity}
+                                    </span>
+                                    <span className="font-bold text-[#4ADE80]">
                                       {fmtMoney(it.total, item.result?.currency)}
                                     </span>
                                   </div>
@@ -619,13 +618,13 @@ export default function Upload() {
                         <div className="flex items-center gap-3 pt-2">
                           <Link
                             href={`/invoices/${item.result.id}`}
-                            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 transition"
+                            className="inline-flex items-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-[#4ADE80]"
                           >
                             View Invoice <ArrowRight size={16} />
                           </Link>
                           <button
                             onClick={() => ref.current?.click()}
-                            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
+                            className="rounded-xl border border-[#22C55E] bg-transparent px-4 py-2.5 text-sm font-semibold text-[#4ADE80] transition hover:bg-[#022C22]"
                           >
                             Upload Another
                           </button>
@@ -634,19 +633,19 @@ export default function Upload() {
                     )}
 
                     {item.status === 'review_required' && item.result && (
-                      <div className="space-y-4 animate-pop-in">
+                      <div className="animate-pop-in space-y-4">
                         <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2 text-amber-600 font-bold text-base">
-                            <AlertTriangle size={22} className="text-amber-500" />
+                          <div className="flex items-center gap-2 text-base font-bold text-[#F59E0B]">
+                            <AlertTriangle size={22} className="text-[#F59E0B]" />
                             <span>Review Required</span>
                           </div>
                           <Badge tone="amber">NEEDS REVIEW</Badge>
                         </div>
 
-                        <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 space-y-1.5">
-                          <p className="font-bold text-amber-800">Why this invoice requires attention:</p>
+                        <div className="space-y-1.5 rounded-xl border border-[#F59E0B]/70 bg-[#022C22] p-4 text-xs text-[#FCD34D]">
+                          <p className="font-bold text-white">Why this invoice requires attention:</p>
                           {item.result.review_reasons && item.result.review_reasons.length > 0 ? (
-                            <ul className="list-disc list-inside space-y-1 text-amber-800">
+                            <ul className="list-inside list-disc space-y-1">
                               {item.result.review_reasons.map((reason: string, idx: number) => (
                                 <li key={idx}>{reason}</li>
                               ))}
@@ -656,35 +655,35 @@ export default function Upload() {
                           )}
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-100 text-xs">
+                        <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#22C55E]/50 bg-[#022C22] p-3 text-xs sm:grid-cols-4">
                           <div>
-                            <span className="block text-slate-400">Invoice #</span>
-                            <span className="font-semibold text-slate-800">{item.result.invoice_number || 'Missing'}</span>
+                            <span className="block text-[#6EE7B7]/80">Invoice #</span>
+                            <span className="font-semibold text-white">{item.result.invoice_number || 'Missing'}</span>
                           </div>
                           <div>
-                            <span className="block text-slate-400">Supplier</span>
-                            <span className="font-semibold text-slate-800">{item.result.vendor || 'Missing'}</span>
+                            <span className="block text-[#6EE7B7]/80">Supplier</span>
+                            <span className="font-semibold text-white">{item.result.vendor || 'Missing'}</span>
                           </div>
                           <div>
-                            <span className="block text-slate-400">Total</span>
-                            <span className="font-semibold text-slate-800">{fmtMoney(item.result.amount, item.result.currency)}</span>
+                            <span className="block text-[#6EE7B7]/80">Total</span>
+                            <span className="font-semibold text-[#4ADE80]">{fmtMoney(item.result.amount, item.result.currency)}</span>
                           </div>
                           <div>
-                            <span className="block text-slate-400">Confidence</span>
-                            <span className="font-semibold text-amber-600">{Number(item.result.confidence || 0).toFixed(0)}%</span>
+                            <span className="block text-[#6EE7B7]/80">Confidence</span>
+                            <span className="font-semibold text-[#F59E0B]">{Number(item.result.confidence || 0).toFixed(0)}%</span>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-3 pt-2">
                           <Link
                             href={`/invoices/${item.result.id}`}
-                            className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 transition"
+                            className="inline-flex items-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-[#4ADE80]"
                           >
                             Review & Correct <ArrowRight size={16} />
                           </Link>
                           <button
                             onClick={() => ref.current?.click()}
-                            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
+                            className="rounded-xl border border-[#22C55E] bg-transparent px-4 py-2.5 text-sm font-semibold text-[#4ADE80] transition hover:bg-[#022C22]"
                           >
                             Upload Another
                           </button>
@@ -693,20 +692,21 @@ export default function Upload() {
                     )}
 
                     {item.status === 'duplicate' && item.result && (() => {
-                      const existingInvId = item.result.duplicate_of || item.result.existing_invoice_id || item.result.duplicate_invoice_id;
+                      const existingInvId =
+                        item.result.duplicate_of || item.result.existing_invoice_id || item.result.duplicate_invoice_id;
                       const hasValidExistingInvoice = !!existingInvId && Number(existingInvId) > 0;
                       const dupInvoiceNumber = item.result.duplicate_invoice_number || item.result.invoice_number;
                       return (
-                        <div className="space-y-4 animate-pop-in">
+                        <div className="animate-pop-in space-y-4">
                           <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2 text-rose-600 font-bold text-base">
-                              <Copy size={22} className="text-rose-500" />
+                            <div className="flex items-center gap-2 text-base font-bold text-[#EF4444]">
+                              <Copy size={22} className="text-[#EF4444]" />
                               <span>Possible Duplicate Detected</span>
                             </div>
                             <Badge tone="red">DUPLICATE</Badge>
                           </div>
-                          <div className="bg-rose-50/70 border border-rose-200 rounded-2xl p-4 text-xs text-rose-900 space-y-1.5">
-                            <p className="font-bold text-rose-800">
+                          <div className="space-y-1.5 rounded-xl border border-[#EF4444] bg-[#EF4444]/15 p-4 text-xs text-[#FCA5A5]">
+                            <p className="font-bold text-white">
                               {dupInvoiceNumber
                                 ? `Invoice #${dupInvoiceNumber} matches an existing record.`
                                 : 'An identical document matches an existing invoice.'}
@@ -720,7 +720,7 @@ export default function Upload() {
                             {hasValidExistingInvoice && (
                               <Link
                                 href={`/invoices/${existingInvId}`}
-                                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition"
+                                className="inline-flex items-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-[#4ADE80]"
                               >
                                 View Existing Invoice <ArrowRight size={16} />
                               </Link>
@@ -728,7 +728,7 @@ export default function Upload() {
                             {item.result.id && Number(item.result.id) > 0 && (
                               <Link
                                 href={`/invoices/${item.result.id}`}
-                                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
+                                className="rounded-xl border border-[#22C55E] bg-transparent px-4 py-2.5 text-sm font-semibold text-[#4ADE80] transition hover:bg-[#022C22]"
                               >
                                 Inspect Upload
                               </Link>
@@ -739,22 +739,22 @@ export default function Upload() {
                     })()}
 
                     {item.status === 'unsupported' && (
-                      <div className="space-y-4 animate-pop-in">
+                      <div className="animate-pop-in space-y-4">
                         <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2 text-slate-700 font-bold text-base">
-                            <FileX size={22} className="text-slate-500" />
+                          <div className="flex items-center gap-2 text-base font-bold text-[#9CA3AF]">
+                            <FileX size={22} className="text-[#9CA3AF]" />
                             <span>{item.isExcel ? 'Unsupported Spreadsheet' : 'Unsupported Document'}</span>
                           </div>
                           <Badge tone="slate">UNSUPPORTED</Badge>
                         </div>
-                        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-xs text-slate-700 space-y-2">
-                          <p className="font-bold text-slate-800 text-sm">
+                        <div className="space-y-2 rounded-xl border border-[#9CA3AF]/50 bg-[#022C22] p-4 text-xs text-[#D1FAE5]">
+                          <p className="text-sm font-bold text-white">
                             {item.result?.message || "We couldn't identify this file as a supported invoice or receipt."}
                           </p>
                         </div>
                         <button
                           onClick={() => ref.current?.click()}
-                          className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 transition"
+                          className="inline-flex items-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-[#4ADE80]"
                         >
                           <UploadCloud size={16} /> Upload another file
                         </button>
@@ -762,28 +762,28 @@ export default function Upload() {
                     )}
 
                     {item.status === 'failed' && (
-                      <div className="space-y-4 animate-shake">
+                      <div className="animate-shake space-y-4">
                         <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2 text-rose-600 font-bold text-base">
-                            <AlertCircle size={22} className="text-rose-500" />
+                          <div className="flex items-center gap-2 text-base font-bold text-[#EF4444]">
+                            <AlertCircle size={22} className="text-[#EF4444]" />
                             <span>Processing Failed</span>
                           </div>
                           <Badge tone="red">FAILED</Badge>
                         </div>
-                        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 text-xs text-rose-800">
-                          <p className="font-bold">We couldn't process this document.</p>
-                          <p className="mt-1 text-rose-700">{item.error}</p>
+                        <div className="rounded-xl border border-[#EF4444] bg-[#EF4444]/15 p-4 text-xs text-[#FCA5A5]">
+                          <p className="font-bold text-white">We couldn't process this document.</p>
+                          <p className="mt-1">{item.error}</p>
                         </div>
                         <div className="flex items-center gap-3 pt-2">
                           <button
                             onClick={() => handleRetry(item)}
-                            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 transition"
+                            className="inline-flex items-center gap-2 rounded-xl bg-[#22C55E] px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-[#4ADE80]"
                           >
                             <RefreshCw size={16} /> Retry Job
                           </button>
                           <button
                             onClick={() => ref.current?.click()}
-                            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
+                            className="rounded-xl border border-[#22C55E] bg-transparent px-4 py-2.5 text-sm font-semibold text-[#4ADE80] transition hover:bg-[#022C22]"
                           >
                             Upload Another
                           </button>

@@ -54,24 +54,24 @@ export default function CrossVerifyPage() {
   return (
     <Shell>
       <div>
-        <p className="text-sm font-medium text-indigo-600">Document Reconciliation</p>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">PDF-to-PDF & PDF-to-Excel Cross-Verify</h1>
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="text-sm font-medium text-[#4ADE80]">Document Reconciliation</p>
+        <h1 className="mt-1 text-2xl font-bold text-white">PDF-to-PDF & PDF-to-Excel Cross-Verify</h1>
+        <p className="mt-1 text-sm text-[#A7F3D0]">
           Compare two extracted invoices across formats (e.g. a vendor PDF invoice against an internal Excel billing workbook) to flag discrepancies.
         </p>
       </div>
 
-      <Card className="mt-6 p-6 border border-slate-200">
+      <Card className="mt-6 p-6">
         {loading ? (
-          <p className="text-sm text-slate-500">Loading documents...</p>
+          <p className="text-sm text-[#A7F3D0]">Loading documents...</p>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-[1fr_1fr_auto] items-end">
+          <div className="grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]">
             <label className="text-xs">
-              <span className="mb-1 block font-semibold text-slate-600">Document A (Reference)</span>
+              <span className="mb-1 block font-semibold text-[#D1FAE5]">Document A (Reference)</span>
               <select
                 value={docA}
                 onChange={e => setDocA(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm bg-white"
+                className="w-full rounded-xl border border-[#22C55E]/70 bg-[#022C22] px-3 py-2.5 text-sm text-white focus:border-[#4ADE80] focus:outline-none focus:ring-2 focus:ring-[#4ADE80]"
               >
                 <option value="">Select document A...</option>
                 {docs.map(d => (
@@ -83,11 +83,11 @@ export default function CrossVerifyPage() {
             </label>
 
             <label className="text-xs">
-              <span className="mb-1 block font-semibold text-slate-600">Document B (Comparison)</span>
+              <span className="mb-1 block font-semibold text-[#D1FAE5]">Document B (Comparison)</span>
               <select
                 value={docB}
                 onChange={e => setDocB(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm bg-white"
+                className="w-full rounded-xl border border-[#22C55E]/70 bg-[#022C22] px-3 py-2.5 text-sm text-white focus:border-[#4ADE80] focus:outline-none focus:ring-2 focus:ring-[#4ADE80]"
               >
                 <option value="">Select document B...</option>
                 {docs.map(d => (
@@ -101,7 +101,7 @@ export default function CrossVerifyPage() {
             <button
               onClick={handleCompare}
               disabled={comparing || !docA || !docB}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#22C55E] px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-[#4ADE80] disabled:opacity-50"
             >
               <GitCompare size={16} />
               {comparing ? 'Comparing...' : 'Cross-Verify'}
@@ -111,23 +111,25 @@ export default function CrossVerifyPage() {
       </Card>
 
       {errorMsg && (
-        <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{errorMsg}</div>
+        <div className="mt-4 rounded-xl border border-[#EF4444] bg-[#EF4444]/20 p-3 text-sm text-[#FCA5A5]">
+          {errorMsg}
+        </div>
       )}
 
       {result && (
-        <Card className="mt-6 p-6 border border-slate-200 space-y-4">
+        <Card className="mt-6 space-y-4 p-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               {result.match ? (
-                <CheckCircle2 size={22} className="text-emerald-600" />
+                <CheckCircle2 size={22} className="text-[#4ADE80]" />
               ) : (
-                <AlertTriangle size={22} className="text-amber-600" />
+                <AlertTriangle size={22} className="text-[#F59E0B]" />
               )}
               <div>
-                <h2 className="font-bold text-slate-900">
+                <h2 className="font-bold text-white">
                   {result.match ? 'Documents Match Completely' : `${result.mismatch_count} Mismatch(es) Detected`}
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[#6EE7B7]/80">
                   Comparing {result.document_a?.filename} vs {result.document_b?.filename}
                 </p>
               </div>
@@ -138,14 +140,18 @@ export default function CrossVerifyPage() {
           </div>
 
           {!result.match && result.mismatches?.length > 0 && (
-            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
+            <div className="divide-y divide-[#22C55E]/30 overflow-hidden rounded-xl border border-[#F59E0B]/60">
               {result.mismatches.map((m: any, idx: number) => (
-                <div key={idx} className="p-4 bg-amber-50/40 text-xs space-y-1">
-                  <div className="font-bold text-slate-900">{m.label}</div>
-                  <p className="text-amber-900">{m.reason}</p>
-                  <div className="flex flex-wrap gap-4 text-[11px] text-slate-600 pt-1">
-                    <span>Doc A: <b>{JSON.stringify(m.value_a)}</b></span>
-                    <span>Doc B: <b>{JSON.stringify(m.value_b)}</b></span>
+                <div key={idx} className="space-y-1 bg-[#022C22] p-4 text-xs">
+                  <div className="font-bold text-white">{m.label}</div>
+                  <p className="text-[#FCD34D]">{m.reason}</p>
+                  <div className="flex flex-wrap gap-4 pt-1 text-[11px] text-[#A7F3D0]">
+                    <span>
+                      Doc A: <b className="text-white">{JSON.stringify(m.value_a)}</b>
+                    </span>
+                    <span>
+                      Doc B: <b className="text-white">{JSON.stringify(m.value_b)}</b>
+                    </span>
                   </div>
                 </div>
               ))}
