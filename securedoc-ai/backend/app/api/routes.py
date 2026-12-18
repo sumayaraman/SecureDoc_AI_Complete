@@ -11,7 +11,7 @@ from app.database.db import get_db
 from app.models.entities import *
 from app.security.auth import hash_password, verify_password, make_token, current_context, require_role
 from app.services.ai import AIService
-from app.services.extractor import extract_text, classify_document
+from app.services.extractor import extract_text, classify_document, CorruptedFileError
 from app.services.excel_service import extract_excel_invoice_data
 from app.services.validation import validate_invoice
 from app.services.erp_service import get_erp_payload, dispatch_erp_webhook
@@ -35,8 +35,45 @@ ALLOWED = {
     'application/x-zip-compressed',
 }
 ALLOWED_EXT = {'.pdf', '.jpg', '.jpeg', '.png', '.tif', '.tiff', '.xlsx', '.xls', '.csv', '.zip'}
-MAX = 10 * 1024 * 1024
-MAX_ZIP_TOTAL = 50 * 1024 * 1024
+MAX = int(os.getenv('MAX_UPLOAD_MB', '50')) * 1024 * 1024
+MAX_ZIP_TOTAL = 100 * 1024 * 1024
+CHUNK_READ_SIZE = 1024 * 1024
+
+
+async def stream_upload_to_disk(file: UploadFile, suffix: str, org_id: int) -> tuple[Path, str, str, int]:
+    """Stream an UploadFile directly to disk in 1 MB chunks while computing SHA-256 and checking magic bytes."""
+    temp_key = f'{org_id}/tmp_{uuid.uuid4().hex}{suffix}'
+    temp_path = safe_path(temp_key)
+    temp_path.parent.mkdir(parents=True, exist_ok=True)
+    hasher = hashlib.sha256()
+    total_size = 0
+    header = b''
+    try:
+        with temp_path.open('wb') as out:
+            while True:
+                chunk = await file.read(CHUNK_READ_SIZE)
+                if not chunk:
+                    break
+                if not header:
+                    header = chunk[:4096]
+                    if not check_magic_bytes(header, suffix):
+                        raise HTTPException(400, f'File contents do not match declared {suffix} format')
+                total_size += len(chunk)
+                if total_size > MAX:
+                    raise HTTPException(413, f'Maximum file size is {MAX // (1024 * 1024)} MB')
+                hasher.update(chunk)
+                out.write(chunk)
+        if total_size == 0:
+            raise HTTPException(400, 'Uploaded file is empty')
+        digest = hasher.hexdigest()
+        final_key = f'{org_id}/{digest}_{uuid.uuid4().hex[:8]}{suffix}'
+        final_path = safe_path(final_key)
+        temp_path.replace(final_path)
+        return final_path, final_key, digest, total_size
+    except Exception:
+        if temp_path.exists():
+            temp_path.unlink(missing_ok=True)
+        raise
 
 
 def check_magic_bytes(data: bytes, suffix: str) -> bool:
@@ -199,23 +236,28 @@ def validate_result_payload(result):
     return result
 
 async def process_single_invoice_data(
-    data: bytes,
+    data: bytes | None,
     filename: str,
     mime_type: str,
     org_id: int,
     user_id: int,
-    db: Session
+    db: Session,
+    pre_saved: tuple[Path, str, str] | None = None
 ) -> dict:
-    """Process a single uploaded document through extraction, validation, and duplicate detection."""
+    """Process a single uploaded document from memory bytes or pre-streamed disk path."""
     suffix = Path(filename).suffix.lower()
-    digest = hashlib.sha256(data).hexdigest()
-    key = f'{org_id}/{digest}_{uuid.uuid4().hex[:8]}{suffix}'
-    path = safe_path(key)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    if pre_saved is not None:
+        path, key, digest = pre_saved
+    else:
+        assert data is not None
+        digest = hashlib.sha256(data).hexdigest()
+        key = f'{org_id}/{digest}_{uuid.uuid4().hex[:8]}{suffix}'
+        path = safe_path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
 
-    is_excel = suffix in ('.xlsx', '.xls')
-    initial_stage = 'READING_WORKBOOK' if is_excel else 'TEXT_EXTRACTION'
+    is_spreadsheet = suffix in ('.xlsx', '.xls', '.csv')
+    initial_stage = 'READING_WORKBOOK' if is_spreadsheet else 'TEXT_EXTRACTION'
     doc = Document(
         organization_id=org_id,
         filename=filename,
@@ -231,7 +273,8 @@ async def process_single_invoice_data(
     db.commit()
 
     try:
-        if is_excel:
+        uncached_formulas: list[str] = []
+        if is_spreadsheet:
             job.stage = 'DETECTING_STRUCTURE'
             db.commit()
             excel_res = extract_excel_invoice_data(str(path), filename)
@@ -239,7 +282,7 @@ async def process_single_invoice_data(
                 doc.status = 'UNSUPPORTED' if excel_res.get('status') != 'FAILED' else 'FAILED'
                 job.stage = 'DOCUMENT_TYPE_DETECTION' if doc.status == 'UNSUPPORTED' else 'FILE_VALIDATION'
                 job.status = 'FAILED'
-                job.error_message = excel_res.get('message', "This Excel file could be opened successfully, but we couldn't identify it as an invoice.")
+                job.error_message = excel_res.get('message', "This spreadsheet could be opened successfully, but we couldn't identify it as an invoice.")
                 db.commit()
                 return {
                     'status': doc.status,
@@ -249,12 +292,14 @@ async def process_single_invoice_data(
                     'filename': doc.filename,
                     'document_type': excel_res.get('doc_type', 'unsupported_spreadsheet'),
                     'message': job.error_message,
+                    'error': job.error_message if doc.status == 'FAILED' else None,
                     'details': excel_res.get('reason', ''),
                     'created_at': doc.created_at.isoformat()
                 }
             result = validate_result_payload(excel_res)
+            uncached_formulas = excel_res.get('uncached_formulas') or []
             sheet_name = excel_res.get('sheet_name', 'Sheet1')
-            text = excel_res.get('full_text') or f"Excel Invoice: {filename}\nSheet: {sheet_name}"
+            text = excel_res.get('full_text') or f"Spreadsheet Invoice: {filename}\nSheet: {sheet_name}"
             doc.extracted_text = text
             db.commit()
         else:
@@ -309,6 +354,8 @@ async def process_single_invoice_data(
             review_reasons.append("Invoice number missing")
         if result.get('total') is None:
             review_reasons.append("Total amount missing")
+        if uncached_formulas:
+            review_reasons.append(f"Spreadsheet contains {len(uncached_formulas)} uncached formula cell(s) requiring review")
         if float(result.get('confidence') or 0) < 65:
             review_reasons.append("Extraction confidence score is below review threshold")
 
@@ -436,7 +483,7 @@ async def process_single_invoice_data(
             'invoice_id': inv.id,
             'document_id': doc.id,
             'processing_job_id': job.id,
-            'document_type': 'excel_invoice' if is_excel else 'invoice',
+            'document_type': 'excel_invoice' if is_spreadsheet else 'invoice',
             'review_reasons': review_reasons,
             'validation': {'valid': vr.valid, 'difference': float(vr.difference), 'message': vr.message},
             'items': items_serialized,
@@ -451,6 +498,25 @@ async def process_single_invoice_data(
             'anomalies': anomalies_list,
             'workflow': workflow_data,
             'processing': {'status': job.status, 'stage': job.stage, 'error': job.error_message}
+        }
+    except CorruptedFileError as e:
+        db.rollback()
+        doc = db.get(Document, doc.id)
+        job = db.get(ProcessingJob, job.id)
+        doc.status = 'FAILED'
+        job.status = 'FAILED'
+        job.stage = 'FILE_VALIDATION'
+        job.error_message = str(e)[:500]
+        db.commit()
+        return {
+            'status': 'FAILED',
+            'document_id': doc.id,
+            'processing_job_id': job.id,
+            'id': doc.id,
+            'filename': doc.filename,
+            'document_type': 'corrupted',
+            'message': str(e)[:200],
+            'error': str(e)[:200]
         }
     except Exception as e:
         db.rollback()
@@ -509,20 +575,16 @@ def me(authorization: str | None = Header(None), db: Session = Depends(get_db)):
 # UPLOAD ROUTE (SINGLE & ZIP/BATCH)
 @router.post('/documents/upload')
 async def upload(file: UploadFile = File(...), authorization: str | None = Header(None), db: Session = Depends(get_db)):
-    """Upload single document or ZIP batch after extension, MIME, magic-byte, and ZIP-bomb validation."""
+    """Stream uploaded file to disk, validate format/magic-bytes, and process single or ZIP batch."""
     u, m = current_context(db, authorization)
     require_role(m, 'owner', 'admin', 'member')
     suffix = validate_upload_file_meta(file.filename or 'document', file.content_type)
-    data = await file.read()
-    if len(data) > MAX:
-        raise HTTPException(413, 'Maximum file size is 10 MB')
-    if not check_magic_bytes(data, suffix):
-        raise HTTPException(400, f'File contents do not match declared {suffix} format')
+    saved_path, saved_key, digest, _ = await stream_upload_to_disk(file, suffix, m.organization_id)
 
     # BATCH ZIP INTAKE
     if suffix == '.zip':
         try:
-            with zipfile.ZipFile(io.BytesIO(data)) as z:
+            with zipfile.ZipFile(saved_path) as z:
                 total_uncompressed = 0
                 valid_infos = []
                 for info in z.infolist():
@@ -537,7 +599,7 @@ async def upload(file: UploadFile = File(...), authorization: str | None = Heade
                         raise HTTPException(413, f'ZIP entry {Path(info.filename).name} exceeds size limit')
                     total_uncompressed += info.file_size
                     if total_uncompressed > MAX_ZIP_TOTAL:
-                        raise HTTPException(413, 'Total uncompressed ZIP size exceeds 50 MB limit')
+                        raise HTTPException(413, 'Total uncompressed ZIP size exceeds 100 MB limit')
                     valid_infos.append((info, entry_suffix))
 
                 batch_results = []
@@ -559,6 +621,7 @@ async def upload(file: UploadFile = File(...), authorization: str | None = Heade
                         db=db
                     )
                     batch_results.append(res)
+                saved_path.unlink(missing_ok=True)
                 return {
                     'status': 'BATCH_COMPLETED',
                     'is_batch': True,
@@ -567,18 +630,21 @@ async def upload(file: UploadFile = File(...), authorization: str | None = Heade
                     'items': batch_results
                 }
         except HTTPException:
+            saved_path.unlink(missing_ok=True)
             raise
         except Exception as e:
+            saved_path.unlink(missing_ok=True)
             raise HTTPException(400, f'Invalid or corrupted ZIP archive: {str(e)[:150]}')
 
-    # SINGLE DOCUMENT
+    # SINGLE DOCUMENT (already streamed to disk)
     return await process_single_invoice_data(
-        data=data,
+        data=None,
         filename=file.filename or 'document',
         mime_type=file.content_type or 'application/octet-stream',
         org_id=m.organization_id,
         user_id=u.id,
-        db=db
+        db=db,
+        pre_saved=(saved_path, saved_key, digest)
     )
 
 

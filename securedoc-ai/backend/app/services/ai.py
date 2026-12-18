@@ -10,6 +10,81 @@ SCHEMA_HINT = '''Return ONLY valid JSON with keys: invoice_number, invoice_date,
 - confidence is 0-100.'''
 
 
+def chunk_text(text: str, max_chars: int = 30000, overlap: int = 800) -> list[str]:
+    """Split long extracted text into overlapping line-aligned chunks for LLM processing."""
+    if len(text) <= max_chars:
+        return [text]
+    chunks: list[str] = []
+    start = 0
+    while start < len(text):
+        end = min(len(text), start + max_chars)
+        if end < len(text):
+            nl = text.rfind('\n', start + max_chars // 2, end)
+            if nl > start:
+                end = nl + 1
+        chunks.append(text[start:end])
+        if end >= len(text):
+            break
+        start = max(start + 1, end - overlap)
+    return chunks
+
+
+def merge_chunk_results(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merge structured extraction results across multiple document chunks without inventing missing fields."""
+    if len(results) == 1:
+        return results[0]
+    merged: dict[str, Any] = {
+        'invoice_number': None,
+        'invoice_date': None,
+        'due_date': None,
+        'supplier_name': None,
+        'customer_name': None,
+        'subtotal': None,
+        'discount': None,
+        'tax': None,
+        'total': None,
+        'currency': None,
+        'confidence': 0.0,
+        'uncertain_fields': [],
+        'items': [],
+        'extraction_method': results[0].get('extraction_method', 'llm'),
+    }
+    seen_items: set[tuple[str, float, float, float]] = set()
+    confidences: list[float] = []
+    uncertain: set[str] = set()
+
+    for idx, r in enumerate(results):
+        for key in ('invoice_number', 'invoice_date', 'due_date', 'supplier_name', 'customer_name', 'currency'):
+            if merged[key] is None and r.get(key) is not None:
+                merged[key] = r.get(key)
+        # Prefer totals from later/final chunks where grand summaries usually reside
+        for num_key in ('subtotal', 'discount', 'tax', 'total'):
+            if r.get(num_key) is not None:
+                merged[num_key] = r.get(num_key)
+        for it in r.get('items') or []:
+            sig = (
+                str(it.get('description', '')).strip().lower(),
+                float(it.get('quantity') or 0),
+                float(it.get('unit_price') or 0),
+                float(it.get('total') or 0),
+            )
+            if sig not in seen_items:
+                seen_items.add(sig)
+                merged['items'].append(it)
+        if r.get('confidence') is not None:
+            confidences.append(float(r['confidence']))
+        for u in r.get('uncertain_fields') or []:
+            uncertain.add(str(u))
+
+    merged['confidence'] = round(sum(confidences) / len(confidences), 1) if confidences else 0.0
+    # Clear uncertain flags for fields resolved in another chunk
+    for key in ('invoice_number', 'invoice_date', 'supplier_name', 'customer_name', 'subtotal', 'tax', 'total', 'currency'):
+        if merged[key] is not None and key in uncertain and len(results) > 1:
+            uncertain.discard(key)
+    merged['uncertain_fields'] = sorted(uncertain)
+    return merged
+
+
 class AIProvider(Protocol):
     async def extract_invoice(self, text: str, filename: str) -> dict[str, Any]: ...
 
@@ -25,17 +100,17 @@ class RuleProvider:
 
 
 class OpenAICompatibleProvider:
-    """LLM-based invoice extractor using OpenAI-compatible chat completions API."""
+    """LLM-based invoice extractor using OpenAI-compatible chat completions API with chunking."""
 
-    async def extract_invoice(self, text: str, filename: str) -> dict[str, Any]:
-        """Extract invoice JSON from text using an OpenAI-compatible endpoint."""
+    async def _extract_chunk(self, chunk: str, filename: str, chunk_idx: int, total_chunks: int) -> dict[str, Any]:
+        """Call OpenAI-compatible chat completion API for a single text chunk."""
         import httpx
         base = os.getenv('AI_BASE_URL', 'https://api.openai.com/v1').rstrip('/')
         key = os.getenv('AI_API_KEY', '')
         model = os.getenv('AI_MODEL', 'gpt-4o-mini')
         if not key:
             raise RuntimeError('AI_API_KEY is not configured')
-        prompt = f"{SCHEMA_HINT}\nFilename: {filename}\nInvoice text:\n{text[:120000]}"
+        prompt = f"{SCHEMA_HINT}\nFilename: {filename} (Chunk {chunk_idx}/{total_chunks})\nInvoice text:\n{chunk}"
         headers = {'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'}
         payload = {
             'model': model,
@@ -57,16 +132,22 @@ class OpenAICompatibleProvider:
         result['extraction_method'] = 'openai_compatible'
         return result
 
+    async def extract_invoice(self, text: str, filename: str) -> dict[str, Any]:
+        """Extract invoice JSON across all document chunks and merge."""
+        chunks = chunk_text(text)
+        chunk_results = [await self._extract_chunk(c, filename, i, len(chunks)) for i, c in enumerate(chunks, 1)]
+        return merge_chunk_results(chunk_results)
+
 
 class OllamaProvider:
-    """LLM-based invoice extractor using a local Ollama server."""
+    """LLM-based invoice extractor using a local Ollama server with chunking."""
 
-    async def extract_invoice(self, text: str, filename: str) -> dict[str, Any]:
-        """Extract invoice JSON from text using Ollama chat endpoint."""
+    async def _extract_chunk(self, chunk: str, filename: str, chunk_idx: int, total_chunks: int) -> dict[str, Any]:
+        """Call Ollama chat API for a single text chunk."""
         import httpx
         url = os.getenv('OLLAMA_URL', 'http://localhost:11434').rstrip('/') + '/api/chat'
         model = os.getenv('AI_MODEL', 'llama3.2')
-        prompt = f"{SCHEMA_HINT}\nFilename: {filename}\nInvoice text:\n{text[:120000]}"
+        prompt = f"{SCHEMA_HINT}\nFilename: {filename} (Chunk {chunk_idx}/{total_chunks})\nInvoice text:\n{chunk}"
         payload = {
             'model': model,
             'stream': False,
@@ -86,6 +167,12 @@ class OllamaProvider:
         result.setdefault('confidence', 0)
         result['extraction_method'] = 'ollama'
         return result
+
+    async def extract_invoice(self, text: str, filename: str) -> dict[str, Any]:
+        """Extract invoice JSON across all document chunks and merge."""
+        chunks = chunk_text(text)
+        chunk_results = [await self._extract_chunk(c, filename, i, len(chunks)) for i, c in enumerate(chunks, 1)]
+        return merge_chunk_results(chunk_results)
 
 
 class AIService:

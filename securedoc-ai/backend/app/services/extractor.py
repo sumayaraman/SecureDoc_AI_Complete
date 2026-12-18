@@ -1,106 +1,162 @@
 import re
-from datetime import datetime
 from pathlib import Path
+from typing import Any
 
-def extract_excel_text(path: str, is_csv: bool = False) -> str:
-    if is_csv:
-        try:
-            import csv
-            lines = []
-            with open(path, 'r', encoding='utf-8', errors='ignore') as f:
-                reader = csv.reader(f)
-                for row in reader:
-                    row_str = ' | '.join(str(cell).strip() for cell in row if str(cell).strip())
-                    if row_str:
-                        lines.append(row_str)
-            return '\n'.join(lines)
-        except Exception:
-            return ''
-    
+
+class CorruptedFileError(Exception):
+    """Raised when an uploaded PDF, image, or spreadsheet cannot be decoded."""
+
+
+def preprocess_image_for_ocr(img: Any) -> Any:
+    """Apply grayscale conversion, auto-contrast enhancement, deskewing, and Otsu thresholding."""
+    import numpy as np
+    from PIL import Image, ImageEnhance, ImageOps
+
+    gray = ImageOps.grayscale(img)
+    enhanced = ImageOps.autocontrast(gray, cutoff=1)
+    enhanced = ImageEnhance.Contrast(enhanced).enhance(1.5)
+
+    # Estimate small skew angle via horizontal projection variance on a downscaled copy
+    small_w = min(600, enhanced.width)
+    scale = small_w / max(1, enhanced.width)
+    small = enhanced.resize((max(1, small_w), max(1, int(enhanced.height * scale))))
+    best_angle = 0.0
+    best_score = -1.0
+    for angle in (-4.0, -3.0, -2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 3.0, 4.0):
+        rot = small.rotate(angle, expand=False, fillcolor=255)
+        arr_s = np.asarray(rot, dtype=np.float32)
+        row_sums = (255.0 - arr_s).sum(axis=1)
+        score = float(np.var(row_sums))
+        if score > best_score:
+            best_score = score
+            best_angle = angle
+
+    if abs(best_angle) >= 0.5:
+        enhanced = enhanced.rotate(best_angle, expand=True, fillcolor=255)
+
+    # Otsu binarization threshold
+    arr = np.asarray(enhanced, dtype=np.uint8)
+    hist, _ = np.histogram(arr.ravel(), bins=256, range=(0, 256))
+    total = arr.size
+    if total > 0:
+        sum_total = float(np.dot(np.arange(256), hist))
+        sum_bg = 0.0
+        w_bg = 0
+        max_var = -1.0
+        thresh = 128
+        for t in range(256):
+            w_bg += int(hist[t])
+            if w_bg == 0:
+                continue
+            w_fg = total - w_bg
+            if w_fg == 0:
+                break
+            sum_bg += t * int(hist[t])
+            m_bg = sum_bg / w_bg
+            m_fg = (sum_total - sum_bg) / w_fg
+            between = float(w_bg) * float(w_fg) * (m_bg - m_fg) ** 2
+            if between > max_var:
+                max_var = between
+                thresh = t
+        binary = np.where(arr > thresh, 255, 0).astype(np.uint8)
+        return Image.fromarray(binary, mode='L')
+    return enhanced
+
+
+def ocr_pil_image(img: Any) -> str:
+    """Preprocess a PIL image and run Tesseract OCR."""
+    import pytesseract
+
+    processed = preprocess_image_for_ocr(img)
+    return pytesseract.image_to_string(processed)
+
+
+def extract_text_from_image(path: str) -> str:
+    """Extract text via OCR across all frames of JPG, PNG, or multi-frame TIFF images."""
+    from PIL import Image, ImageSequence, UnidentifiedImageError
+
     try:
-        import openpyxl
-        wb = openpyxl.load_workbook(path, data_only=True, read_only=True)
-        lines = []
-        for sheetname in wb.sheetnames:
-            ws = wb[sheetname]
-            lines.append(f"Sheet: {sheetname}")
-            for row in ws.iter_rows(values_only=True):
-                non_empty = [str(c).strip() for c in row if c is not None and str(c).strip()]
-                if non_empty:
-                    lines.append(' | '.join(non_empty))
-        return '\n'.join(lines)
-    except Exception:
-        pass
+        img = Image.open(path)
+    except (UnidentifiedImageError, OSError, Exception) as exc:
+        raise CorruptedFileError(f"Unable to read image file: {str(exc)[:120]}") from exc
+
+    chunks: list[str] = []
+    try:
+        for frame_idx, frame in enumerate(ImageSequence.Iterator(img), 1):
+            frame.load()
+            frame_rgb = frame.convert('RGB')
+            text = ocr_pil_image(frame_rgb)
+            if text.strip():
+                chunks.append(f"--- [PAGE {frame_idx}] ---\n{text}")
+    except CorruptedFileError:
+        raise
+    except OSError as exc:
+        raise CorruptedFileError(f"Corrupted image frame: {str(exc)[:120]}") from exc
+    except Exception as exc:
+        raise RuntimeError(f"OCR processing failed: {str(exc)[:160]}") from exc
+    finally:
+        img.close()
+
+    return '\n\n'.join(chunks)
+
+
+def extract_text_from_pdf(path: str) -> str:
+    """Stream PDF pages one by one, extracting native text or running per-page OCR when needed."""
+    import fitz
+    from PIL import Image
 
     try:
-        import zipfile
-        import xml.etree.ElementTree as ET
-        with zipfile.ZipFile(path) as z:
-            shared_strings = []
-            if 'xl/sharedStrings.xml' in z.namelist():
-                tree = ET.fromstring(z.read('xl/sharedStrings.xml'))
-                for t in tree.iter('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}t'):
-                    shared_strings.append(t.text or '')
-            
-            lines = []
-            for name in z.namelist():
-                if name.startswith('xl/worksheets/sheet') and name.endswith('.xml'):
-                    tree = ET.fromstring(z.read(name))
-                    for row in tree.iter('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}row'):
-                        cells = []
-                        for c in row.iter('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}c'):
-                            t = c.get('t')
-                            val_elem = c.find('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}v')
-                            if val_elem is not None and val_elem.text:
-                                if t == 's' and int(val_elem.text) < len(shared_strings):
-                                    cells.append(shared_strings[int(val_elem.text)])
-                                else:
-                                    cells.append(val_elem.text)
-                        if cells:
-                            lines.append(' | '.join(cells))
-            return '\n'.join(lines)
-    except Exception:
-        return ''
+        doc = fitz.open(path)
+    except Exception as exc:
+        raise CorruptedFileError(f"Unable to open PDF file (corrupted or encrypted): {str(exc)[:120]}") from exc
 
-def extract_text(path:str,mime:str,filename:str='')->str:
+    if len(doc) == 0:
+        doc.close()
+        raise CorruptedFileError("PDF document contains zero pages.")
+
+    total_pages = len(doc)
+    pages_text: list[str] = []
+    ocr_failures: list[str] = []
+
+    try:
+        for idx in range(total_pages):
+            page = doc.load_page(idx)
+            p_text = page.get_text() or ''
+            if p_text.strip():
+                pages_text.append(f"--- [PAGE {idx + 1} OF {total_pages}] ---\n{p_text}")
+            else:
+                pix = None
+                try:
+                    pix = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+                    img = Image.frombytes('RGB', [pix.width, pix.height], pix.samples)
+                    ocr_text = ocr_pil_image(img)
+                    if ocr_text.strip():
+                        pages_text.append(f"--- [PAGE {idx + 1} OF {total_pages} (OCR)] ---\n{ocr_text}")
+                except Exception as exc:
+                    ocr_failures.append(str(exc)[:100])
+                finally:
+                    pix = None
+    except Exception as exc:
+        raise CorruptedFileError(f"PDF page decoding failed: {str(exc)[:120]}") from exc
+    finally:
+        doc.close()
+
+    combined = '\n\n'.join(pages_text)
+    if not combined.strip() and ocr_failures:
+        raise RuntimeError(f"Scanned PDF OCR failed: {ocr_failures[0]}")
+    return combined
+
+
+def extract_text(path: str, mime: str, filename: str = '') -> str:
+    """Extract text from PDF, raster images (including multi-frame TIFF), or plain spreadsheet fallback."""
     ext = Path(filename or path).suffix.lower()
-    if mime == 'application/pdf' or ext == '.pdf':
-        try:
-            import fitz
-            doc = fitz.open(path)
-            pages_text = []
-            for idx, page in enumerate(doc, 1):
-                p_text = page.get_text()
-                if p_text.strip():
-                    pages_text.append(f"--- [PAGE {idx} OF {len(doc)}] ---\n{p_text}")
-            text = '\n\n'.join(pages_text)
-            if text.strip(): return text
-            # OCR scanned PDF pages when pytesseract + poppler-like rendering is available.
-            return ocr_image_document(path, is_pdf=True)
-        except Exception: return ''
-    if mime in ('text/csv', 'application/csv') or ext == '.csv':
-        return extract_excel_text(path, is_csv=True)
-    if 'spreadsheet' in mime or 'excel' in mime or ext in ('.xlsx', '.xls'):
-        return extract_excel_text(path, is_csv=False)
-    if mime.startswith('image/') or ext in ('.jpg', '.jpeg', '.png'):
-        return ocr_image_document(path, is_pdf=False)
-    return ''
+    mime_low = (mime or '').lower()
+    if mime_low == 'application/pdf' or ext == '.pdf':
+        return extract_text_from_pdf(path)
+    if mime_low.startswith('image/') or ext in ('.jpg', '.jpeg', '.png', '.tif', '.tiff'):
+        return extract_text_from_image(path)
+    raise CorruptedFileError(f"Unsupported document format for text extraction: {ext or mime_low}")
 
-def ocr_image_document(path:str,is_pdf:bool=False)->str:
-    try:
-        import pytesseract
-        from PIL import Image
-        if is_pdf:
-            import fitz
-            doc=fitz.open(path); chunks=[]
-            for page in doc:
-                pix=page.get_pixmap(matrix=fitz.Matrix(2,2),alpha=False)
-                img=Image.frombytes('RGB',[pix.width,pix.height],pix.samples)
-                chunks.append(pytesseract.image_to_string(img))
-            return '\n'.join(chunks)
-        return pytesseract.image_to_string(Image.open(path))
-    except Exception:
-        return ''
 
 def money(text: str, labels: list[str]) -> float | None:
     """Extract the last monetary value matching any of the given field labels, or None if absent."""
@@ -114,14 +170,17 @@ def money(text: str, labels: list[str]) -> float | None:
                 pass
     return None
 
+
 def classify_document(text: str, filename: str) -> dict:
     """Classify extracted text and filename to determine whether the document is a supported invoice or receipt."""
     combined = f'{filename}\n{text}'.lower()
-    cv_signals = ['curriculum vitae', 'resume', 'work experience', 'education', 'skills', 
-                  'employment history', 'personal profile', 'academic background', 'publications', 'references available']
+    cv_signals = [
+        'curriculum vitae', 'resume', 'work experience', 'education', 'skills',
+        'employment history', 'personal profile', 'academic background', 'publications', 'references available'
+    ]
     cv_matches = sum(1 for s in cv_signals if s in combined)
     invoice_signals = [
-        'invoice', 'bill to', 'billed to', 'tax invoice', 'invoice no', 'invoice number', 
+        'invoice', 'bill to', 'billed to', 'tax invoice', 'invoice no', 'invoice number',
         'invoice #', 'due date', 'subtotal', 'total due', 'amount due', 'payment terms',
         'remit to', 'purchase order', 'po #', 'challan', 'vat reg', 'tin'
     ]
@@ -145,45 +204,41 @@ def classify_document(text: str, filename: str) -> dict:
         return {'is_supported': True, 'doc_type': 'invoice', 'confidence': 50.0}
     return {'is_supported': False, 'doc_type': 'unsupported', 'reason': "We couldn't identify this file as a supported invoice or receipt."}
 
+
 def extract_simple_items(lines: list[str]) -> list[dict]:
+    """Extract tabular invoice line items across single-page and multi-page text lines."""
     items = []
-    # Patterns for table rows across single-page and multi-page documents
     pattern_space_desc_first = re.compile(
-        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\s+(\d+(?:\.\d+)?)\s+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
+        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\s+(\d+(?:\.\d+)?)\s+(?:৳|BDT|USD|\$|EUR|€|£|GBP)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s+(?:৳|BDT|USD|\$|EUR|€|£|GBP)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
         re.I
     )
     pattern_space_qty_first = re.compile(
-        r'^\s*(\d+(?:\.\d+)?)\s+([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\s+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
+        r'^\s*(\d+(?:\.\d+)?)\s+([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\s+(?:৳|BDT|USD|\$|EUR|€|£|GBP)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s+(?:৳|BDT|USD|\$|EUR|€|£|GBP)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
         re.I
     )
     pattern_pipe = re.compile(
-        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*\|\s*(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
+        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(?:৳|BDT|USD|\$|EUR|€|£|GBP)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*\|\s*(?:৳|BDT|USD|\$|EUR|€|£|GBP)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
         re.I
     )
     pattern_tab = re.compile(
-        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\t+(\d+(?:\.\d+)?)\t+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\t+(?:৳|BDT|USD|\$|EUR|€)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
+        r'^\s*([A-Za-z0-9\s.,&/\(\)-]{2,70}?)\t+(\d+(?:\.\d+)?)\t+(?:৳|BDT|USD|\$|EUR|€|£|GBP)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\t+(?:৳|BDT|USD|\$|EUR|€|£|GBP)?\s*(\d+(?:,\d+)*(?:\.\d+)?)\s*$',
         re.I
     )
 
-    # Multi-page break headers & footer artifacts to ignore
     page_break_signals = [
         '--- [page', 'page carried forward', 'carried forward', 'brought forward',
         'continued on next page', 'continued from previous', 'subtotal carried',
         'sub-total carried', 'subtotal b/f', 'subtotal c/f', 'balance forward',
-        'page of', 'page 1', 'page 2', 'page 3', 'page 4', 'page 5'
+        'page of', 'page 1 of', 'page 2 of', 'page 3 of'
     ]
-
     header_signals = ['description', 'unit price', 'unit cost', 'subtotal', 'grand total', 'tax amount', 'rate', 'line total', 'ext amount']
 
     for line in lines:
         line_clean = line.strip()
         lower_line = line_clean.lower()
-
-        # Skip multi-page separation markers and page-break running subtotals
         if any(sig in lower_line for sig in page_break_signals):
             continue
 
-        # Try match pipe, tab, or space delimited columns
         m_pipe = pattern_pipe.match(line_clean)
         m_tab = pattern_tab.match(line_clean)
         m_space_desc = pattern_space_desc_first.match(line_clean)
@@ -192,7 +247,6 @@ def extract_simple_items(lines: list[str]) -> list[dict]:
         if m_pipe or m_tab or m_space_desc:
             m = m_pipe or m_tab or m_space_desc
             desc = m.group(1).strip()
-            # Skip if this is a repeated table header across pages
             if sum(1 for h in header_signals if h in desc.lower()) >= 2:
                 continue
             if any(h in desc.lower() for h in ['description', 'item particulars', 'subtotal', 'grand total', 'total amount']):
@@ -215,15 +269,15 @@ def extract_simple_items(lines: list[str]) -> list[dict]:
                 items.append({'description': desc, 'quantity': qty, 'unit_price': price, 'total': tot})
     return items
 
+
 def parse_invoice(text: str, filename: str) -> dict:
     """Parse structured invoice fields from raw text without inventing missing values."""
     clean = ' '.join(text.split())
     lines = [x.strip() for x in text.splitlines() if x.strip()]
     uncertain_fields: list[str] = []
 
-    # 1. Supplier / Vendor extraction (never invent 'Unknown Vendor' or generic headers)
     supplier: str | None = None
-    for line in lines[:25]:
+    for line in lines[:30]:
         m = re.search(r'^(?:vendor|supplier|seller|from)\s*[:#|–-]\s*([^|#\n]+)$', line, re.I)
         if m:
             candidate = m.group(1).strip()[:200]
@@ -246,7 +300,6 @@ def parse_invoice(text: str, filename: str) -> dict:
     if not supplier:
         uncertain_fields.append('supplier_name')
 
-    # 2. Customer Name extraction
     customer: str | None = None
     for idx, line in enumerate(lines[:35]):
         m = re.search(r'^(?:bill\s*to|billed\s*to|customer(?:\s*name)?|sold\s*to|client)\s*[:#|–-]?\s*(.*)$', line, re.I)
@@ -263,7 +316,6 @@ def parse_invoice(text: str, filename: str) -> dict:
     if not customer:
         uncertain_fields.append('customer_name')
 
-    # 3. Invoice Number extraction (never invent filename)
     num: str | None = None
     m = re.search(r'invoice\s*(?:number|no\.?|#)\s*[:#|–-]?\s*([A-Za-z0-9/_-]{2,})', clean, re.I)
     if m and m.group(1).lower() not in ('date', 'due', 'number', 'no'):
@@ -275,7 +327,6 @@ def parse_invoice(text: str, filename: str) -> dict:
     if not num:
         uncertain_fields.append('invoice_number')
 
-    # 4. Dates (never invent today's date)
     inv_date: str | None = None
     m = re.search(r'(?:invoice\s*date|issue\s*date|date)\s*[:#|–-]?\s*(\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4})', clean, re.I)
     if m:
@@ -288,7 +339,6 @@ def parse_invoice(text: str, filename: str) -> dict:
     if m:
         due_date = m.group(1)
 
-    # 5. Currency (never default to BDT/USD when absent)
     currency: str | None = None
     if re.search(r'৳|\bBDT\b', clean, re.I):
         currency = 'BDT'
@@ -301,7 +351,6 @@ def parse_invoice(text: str, filename: str) -> dict:
     else:
         uncertain_fields.append('currency')
 
-    # 6. Line items & totals (missing numerics stay None, never 0.0)
     items = extract_simple_items(lines)
     subtotal = money(clean, ['final subtotal', 'grand subtotal', 'subtotal', 'sub total'])
     discount = money(clean, ['discount'])
