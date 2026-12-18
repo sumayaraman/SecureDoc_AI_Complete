@@ -10,11 +10,10 @@ from app.security.auth import hash_password
 
 Base.metadata.create_all(bind=engine)
 app=FastAPI(title='SecureDoc AI API',version='1.1.1')
-origins = [x.strip() for x in os.getenv('CORS_ORIGINS', '').split(',') if x.strip()]
+origins = [x.strip() for x in os.getenv('CORS_ORIGINS', 'http://localhost:3000').split(',') if x.strip()]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_origin_regex=r"^https?:\/\/.*",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -31,6 +30,9 @@ async def security_middleware(request:Request,call_next):
     return response
 app.include_router(router,prefix='/api')
 def seed_demo():
+    """Seed a development demo workspace only when not in production mode."""
+    if os.getenv('ENVIRONMENT', 'development').lower() == 'production':
+        return
     db=SessionLocal()
     try:
         if not db.query(User).filter_by(email='demo@securedoc.local').first():

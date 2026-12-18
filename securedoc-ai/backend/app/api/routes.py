@@ -26,17 +26,54 @@ ALLOWED = {
     'application/pdf',
     'image/jpeg',
     'image/png',
+    'image/tiff',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'application/vnd.ms-excel',
     'text/csv',
     'application/csv',
-    'text/plain',
-    'application/octet-stream',
     'application/zip',
     'application/x-zip-compressed',
 }
-ALLOWED_EXT = {'.pdf', '.jpg', '.jpeg', '.png', '.xlsx', '.xls', '.csv', '.zip'}
+ALLOWED_EXT = {'.pdf', '.jpg', '.jpeg', '.png', '.tif', '.tiff', '.xlsx', '.xls', '.csv', '.zip'}
 MAX = 10 * 1024 * 1024
+MAX_ZIP_TOTAL = 50 * 1024 * 1024
+
+
+def check_magic_bytes(data: bytes, suffix: str) -> bool:
+    """Verify file magic bytes match the declared extension for security."""
+    if not data:
+        return False
+    # Block obvious executables / scripts
+    if data.startswith((b'MZ', b'\x7fELF', b'#!', b'<!DOCTYPE html', b'<html', b'<script')):
+        return False
+    if suffix == '.pdf':
+        return data.lstrip()[:5] == b'%PDF-'
+    if suffix in ('.jpg', '.jpeg'):
+        return data[:3] == b'\xff\xd8\xff'
+    if suffix == '.png':
+        return data[:8] == b'\x89PNG\r\n\x1a\n'
+    if suffix in ('.tif', '.tiff'):
+        return data[:4] in (b'II*\x00', b'MM\x00*')
+    if suffix in ('.xlsx', '.zip'):
+        return data[:4] in (b'PK\x03\x04', b'PK\x05\x06', b'PK\x07\x08')
+    if suffix == '.xls':
+        return data[:8] == b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1' or data[:4] == b'PK\x03\x04'
+    if suffix == '.csv':
+        return b'\x00' not in data[:4096]
+    return False
+
+
+def validate_upload_file_meta(filename: str, content_type: str | None) -> str:
+    """Validate uploaded filename extension and MIME type using strict OR filtering."""
+    suffix = Path(filename or '').suffix.lower()
+    mime = (content_type or '').split(';')[0].strip().lower()
+    if suffix not in ALLOWED_EXT:
+        raise HTTPException(400, 'Unsupported file extension. Supported: PDF, JPG, PNG, TIFF, XLSX, XLS, CSV, ZIP')
+    if mime:
+        csv_ok = suffix == '.csv' and mime in ('text/csv', 'application/csv', 'text/plain', 'application/vnd.ms-excel')
+        if not csv_ok and mime not in ALLOWED:
+            raise HTTPException(400, f'Unsupported MIME type ({mime}) for {suffix} upload')
+    return suffix
 
 class Register(BaseModel):
     name: str
@@ -53,6 +90,8 @@ class AssistantQuery(BaseModel):
 
 class InvoiceUpdate(BaseModel):
     vendor_name: str | None = None
+    supplier_name: str | None = None
+    customer_name: str | None = None
     invoice_number: str | None = None
     invoice_date: str | None = None
     due_date: str | None = None
@@ -91,47 +130,75 @@ class EmailInboundPayload(BaseModel):
 
 
 def audit(db, org, user, action, resource):
+    """Write an organization-scoped audit log entry."""
     db.add(AuditLog(organization_id=org, user_id=user, action=action, resource=resource))
     db.commit()
 
 def serialize_invoice(i, doc=None):
+    """Serialize an Invoice ORM record into API response JSON without fabricating missing values."""
+    try:
+        uncertain = json.loads(i.uncertain_fields) if i.uncertain_fields else []
+    except Exception:
+        uncertain = []
     return {
         'id': i.id,
         'document_id': i.document_id,
         'invoice_number': i.invoice_number,
+        'supplier_name': i.vendor_name,
         'vendor': i.vendor_name,
+        'customer_name': i.customer_name,
         'date': i.invoice_date,
+        'invoice_date': i.invoice_date,
         'due_date': i.due_date,
-        'subtotal': float(i.subtotal or 0),
-        'discount': float(i.discount or 0),
-        'tax': float(i.tax or 0),
-        'amount': float(i.total or 0),
+        'subtotal': float(i.subtotal) if i.subtotal is not None else None,
+        'discount': float(i.discount) if i.discount is not None else None,
+        'tax': float(i.tax) if i.tax is not None else None,
+        'amount': float(i.total) if i.total is not None else None,
+        'total': float(i.total) if i.total is not None else None,
         'currency': i.currency,
         'status': i.status,
         'confidence': float(i.confidence or 0),
+        'extraction_method': i.extraction_method,
+        'uncertain_fields': uncertain,
         'duplicate': i.duplicate,
         'filename': doc.filename if doc else None,
         'created_at': i.created_at.isoformat()
     }
 
 def safe_path(key):
+    """Resolve storage key safely inside STORAGE root, blocking path traversal."""
     p = (STORAGE / key).resolve()
     if STORAGE not in p.parents:
         raise HTTPException(400, 'Invalid storage key')
     return p
 
 def validate_result_payload(result):
+    """Normalize extracted payload while keeping missing numeric values as None (never 0.0)."""
     if not isinstance(result, dict):
         raise ValueError('AI returned invalid data')
-    for k in ['subtotal', 'discount', 'tax', 'total', 'confidence']:
-        try:
-            result[k] = float(result.get(k) or 0)
-        except Exception:
-            result[k] = 0.0
+    uncertain = list(result.get('uncertain_fields') or [])
+    for k in ['subtotal', 'discount', 'tax', 'total']:
+        raw = result.get(k)
+        if raw is None or raw == '':
+            result[k] = None
+        else:
+            try:
+                result[k] = float(raw)
+            except Exception:
+                result[k] = None
+                if k not in uncertain:
+                    uncertain.append(k)
+    try:
+        result['confidence'] = float(result.get('confidence') if result.get('confidence') is not None else 0.0)
+    except Exception:
+        result['confidence'] = 0.0
+    if not result.get('supplier_name') and result.get('vendor_name'):
+        result['supplier_name'] = result.get('vendor_name')
+    result['uncertain_fields'] = sorted(set(str(x) for x in uncertain))
     result['items'] = result.get('items') if isinstance(result.get('items'), list) else []
     return result
 
-def process_single_invoice_data(
+async def process_single_invoice_data(
     data: bytes,
     filename: str,
     mime_type: str,
@@ -139,6 +206,7 @@ def process_single_invoice_data(
     user_id: int,
     db: Session
 ) -> dict:
+    """Process a single uploaded document through extraction, validation, and duplicate detection."""
     suffix = Path(filename).suffix.lower()
     digest = hashlib.sha256(data).hexdigest()
     key = f'{org_id}/{digest}_{uuid.uuid4().hex[:8]}{suffix}'
@@ -184,9 +252,9 @@ def process_single_invoice_data(
                     'details': excel_res.get('reason', ''),
                     'created_at': doc.created_at.isoformat()
                 }
-            result = excel_res
+            result = validate_result_payload(excel_res)
             sheet_name = excel_res.get('sheet_name', 'Sheet1')
-            text = f"Excel Invoice: {filename}\nSheet: {sheet_name}"
+            text = excel_res.get('full_text') or f"Excel Invoice: {filename}\nSheet: {sheet_name}"
             doc.extracted_text = text
             db.commit()
         else:
@@ -219,44 +287,53 @@ def process_single_invoice_data(
             job.stage = 'AI_EXTRACTION'
             db.commit()
             ai = AIService()
-            raw_result = await_ai_or_rules(ai, text, filename)
+            raw_result = await ai.extract_invoice(text, filename)
             result = validate_result_payload(raw_result)
 
         job.stage = 'VALIDATING_TOTALS'
         db.commit()
-        subtotal = Decimal(str(result.get('subtotal') or 0))
-        discount = Decimal(str(result.get('discount') or 0))
-        tax = Decimal(str(result.get('tax') or 0))
-        total = Decimal(str(result.get('total') or 0))
+        subtotal = Decimal(str(result['subtotal'])) if result.get('subtotal') is not None else Decimal('0')
+        discount = Decimal(str(result['discount'])) if result.get('discount') is not None else Decimal('0')
+        tax = Decimal(str(result['tax'])) if result.get('tax') is not None else Decimal('0')
+        total = Decimal(str(result['total'])) if result.get('total') is not None else Decimal('0')
 
         vr_data = validate_invoice(result.get('items', []), subtotal, discount, tax, total)
         review_reasons = []
         if not vr_data['valid']:
-            review_reasons.append(f"Calculation difference of {vr_data['difference']} {result.get('currency', 'USD')}")
-        if not result.get('vendor_name') or result.get('vendor_name') == 'Unknown Vendor':
-            review_reasons.append("Vendor name could not be reliably extracted")
+            curr_lbl = result.get('currency') or ''
+            review_reasons.append(f"Calculation difference of {vr_data['difference']} {curr_lbl}".strip())
+        supplier = result.get('supplier_name') or result.get('vendor_name')
+        if not supplier:
+            review_reasons.append("Supplier/Vendor name missing")
         if not result.get('invoice_number'):
             review_reasons.append("Invoice number missing")
+        if result.get('total') is None:
+            review_reasons.append("Total amount missing")
         if float(result.get('confidence') or 0) < 65:
             review_reasons.append("Extraction confidence score is below review threshold")
 
         inv_status = 'PROCESSED' if not review_reasons else 'NEEDS_REVIEW'
+        uncertain_fields = result.get('uncertain_fields') or []
+        extraction_method = result.get('extraction_method') or 'rules'
 
         inv = Invoice(
             organization_id=org_id,
             document_id=doc.id,
-            invoice_number=str(result.get('invoice_number') or filename.rsplit('.', 1)[0])[:120],
-            vendor_name=str(result.get('vendor_name') or 'Unknown Vendor')[:200],
-            invoice_date=str(result.get('invoice_date') or datetime.utcnow().date().isoformat())[:30],
-            due_date=str(result.get('due_date') or '')[:30] if result.get('due_date') else None,
-            subtotal=float(subtotal),
-            discount=float(discount),
-            tax=float(tax),
-            total=float(total),
-            currency=str(result.get('currency') or 'USD')[:8],
+            invoice_number=str(result['invoice_number'])[:120] if result.get('invoice_number') else None,
+            vendor_name=str(supplier)[:200] if supplier else None,
+            customer_name=str(result['customer_name'])[:200] if result.get('customer_name') else None,
+            invoice_date=str(result['invoice_date'])[:30] if result.get('invoice_date') else None,
+            due_date=str(result['due_date'])[:30] if result.get('due_date') else None,
+            subtotal=float(result['subtotal']) if result.get('subtotal') is not None else None,
+            discount=float(result['discount']) if result.get('discount') is not None else None,
+            tax=float(result['tax']) if result.get('tax') is not None else None,
+            total=float(result['total']) if result.get('total') is not None else None,
+            currency=str(result['currency'])[:8] if result.get('currency') else None,
             status=inv_status,
-            confidence=float(result.get('confidence') or 80.0),
+            confidence=float(result.get('confidence') or 0.0),
             validation_difference=float(vr_data['difference']),
+            extraction_method=str(extraction_method)[:40],
+            uncertain_fields=json.dumps(uncertain_fields),
             duplicate=False
         )
         db.add(inv)
@@ -395,20 +472,6 @@ def process_single_invoice_data(
             'error': str(e)[:200]
         }
 
-def await_ai_or_rules(ai: AIService, text: str, filename: str) -> dict:
-    import asyncio
-    try:
-        loop = asyncio.get_event_loop()
-        if loop.is_running():
-            # If in async loop, create task or use rule fallback synchronously
-            from app.services.extractor import parse_invoice
-            return parse_invoice(text, filename)
-        else:
-            return loop.run_until_complete(ai.extract_invoice(text, filename))
-    except Exception:
-        from app.services.extractor import parse_invoice
-        return parse_invoice(text, filename)
-
 
 # AUTH ROUTES
 @router.post('/auth/register')
@@ -446,32 +509,50 @@ def me(authorization: str | None = Header(None), db: Session = Depends(get_db)):
 # UPLOAD ROUTE (SINGLE & ZIP/BATCH)
 @router.post('/documents/upload')
 async def upload(file: UploadFile = File(...), authorization: str | None = Header(None), db: Session = Depends(get_db)):
+    """Upload single document or ZIP batch after extension, MIME, magic-byte, and ZIP-bomb validation."""
     u, m = current_context(db, authorization)
     require_role(m, 'owner', 'admin', 'member')
-    suffix = Path(file.filename or 'document').suffix.lower()
-    if file.content_type not in ALLOWED and suffix not in ALLOWED_EXT:
-        raise HTTPException(400, 'Only PDF, JPG, PNG, Excel (.xlsx, .xls), CSV, and ZIP archives are supported')
+    suffix = validate_upload_file_meta(file.filename or 'document', file.content_type)
     data = await file.read()
     if len(data) > MAX:
         raise HTTPException(413, 'Maximum file size is 10 MB')
+    if not check_magic_bytes(data, suffix):
+        raise HTTPException(400, f'File contents do not match declared {suffix} format')
 
     # BATCH ZIP INTAKE
     if suffix == '.zip':
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
-                batch_results = []
-                for entry_name in z.namelist():
-                    if entry_name.endswith('/') or entry_name.startswith('__MACOSX') or Path(entry_name).name.startswith('.'):
+                total_uncompressed = 0
+                valid_infos = []
+                for info in z.infolist():
+                    if info.is_dir() or info.filename.startswith('__MACOSX') or Path(info.filename).name.startswith('.'):
                         continue
-                    entry_suffix = Path(entry_name).suffix.lower()
+                    if '..' in Path(info.filename).parts or Path(info.filename).is_absolute():
+                        raise HTTPException(400, 'Unsafe file path inside ZIP archive')
+                    entry_suffix = Path(info.filename).suffix.lower()
                     if entry_suffix not in ALLOWED_EXT or entry_suffix == '.zip':
                         continue
-                    entry_data = z.read(entry_name)
-                    if len(entry_data) > MAX or len(entry_data) == 0:
+                    if info.file_size <= 0 or info.file_size > MAX:
+                        raise HTTPException(413, f'ZIP entry {Path(info.filename).name} exceeds size limit')
+                    total_uncompressed += info.file_size
+                    if total_uncompressed > MAX_ZIP_TOTAL:
+                        raise HTTPException(413, 'Total uncompressed ZIP size exceeds 50 MB limit')
+                    valid_infos.append((info, entry_suffix))
+
+                batch_results = []
+                for info, entry_suffix in valid_infos:
+                    entry_data = z.read(info.filename)
+                    if not check_magic_bytes(entry_data, entry_suffix):
+                        batch_results.append({
+                            'status': 'FAILED',
+                            'filename': Path(info.filename).name,
+                            'message': 'File bytes do not match extension'
+                        })
                         continue
-                    res = process_single_invoice_data(
+                    res = await process_single_invoice_data(
                         data=entry_data,
-                        filename=Path(entry_name).name,
+                        filename=Path(info.filename).name,
                         mime_type='application/pdf' if entry_suffix == '.pdf' else 'application/octet-stream',
                         org_id=m.organization_id,
                         user_id=u.id,
@@ -485,11 +566,13 @@ async def upload(file: UploadFile = File(...), authorization: str | None = Heade
                     'total_files': len(batch_results),
                     'items': batch_results
                 }
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(400, f'Invalid or corrupted ZIP archive: {str(e)[:150]}')
 
     # SINGLE DOCUMENT
-    return process_single_invoice_data(
+    return await process_single_invoice_data(
         data=data,
         filename=file.filename or 'document',
         mime_type=file.content_type or 'application/octet-stream',
@@ -501,30 +584,40 @@ async def upload(file: UploadFile = File(...), authorization: str | None = Heade
 
 # EMAIL INBOUND INTAKE
 @router.post('/documents/email-inbound')
-def email_inbound(payload: EmailInboundPayload, db: Session = Depends(get_db)):
-    # Identify organization by recipient address pattern (e.g. invoices+org1@securedoc.ai)
+async def email_inbound(
+    payload: EmailInboundPayload,
+    x_inbound_secret: str | None = Header(None, alias='X-Inbound-Secret'),
+    db: Session = Depends(get_db)
+):
+    """Receive inbound email attachments protected by a shared secret header."""
+    expected_secret = os.getenv('EMAIL_INBOUND_SECRET', '')
+    if not expected_secret:
+        raise HTTPException(503, 'Inbound email webhook secret is not configured')
+    if not x_inbound_secret or not os.path.exists or not __import__('hmac').compare_digest(x_inbound_secret, expected_secret):
+        raise HTTPException(401, 'Invalid inbound secret')
+
     org = None
     recipient = payload.recipient.lower()
     m_org = re.search(r'invoices\+(?:org)?(\d+)@', recipient)
     if m_org:
-        org_id = int(m_org.group(1))
-        org = db.get(Organization, org_id)
+        org = db.get(Organization, int(m_org.group(1)))
 
     if not org:
-        # Default to first organization or demo
-        org = db.query(Organization).first()
-        if not org:
-            raise HTTPException(404, 'No organization found for inbound email')
+        raise HTTPException(404, 'Organization not specified or not found for inbound email')
 
-    # Get system user or first owner for audit/notification
     member = db.query(OrganizationMember).filter_by(organization_id=org.id).first()
-    user_id = member.user_id if member else 1
+    if not member:
+        raise HTTPException(403, 'Organization has no active members')
+    user_id = member.user_id
 
     processed_items = []
     for att in payload.attachments:
         try:
-            att_data = base64.b64decode(att.content_base64)
-            res = process_single_invoice_data(
+            att_suffix = validate_upload_file_meta(att.filename, att.mime_type)
+            att_data = base64.b64decode(att.content_base64, validate=True)
+            if len(att_data) > MAX or not check_magic_bytes(att_data, att_suffix):
+                raise ValueError('Invalid attachment size or file signature')
+            res = await process_single_invoice_data(
                 data=att_data,
                 filename=att.filename,
                 mime_type=att.mime_type,
@@ -534,7 +627,7 @@ def email_inbound(payload: EmailInboundPayload, db: Session = Depends(get_db)):
             )
             processed_items.append(res)
         except Exception as e:
-            processed_items.append({'filename': att.filename, 'status': 'FAILED', 'error': str(e)})
+            processed_items.append({'filename': att.filename, 'status': 'FAILED', 'error': str(e)[:200]})
 
     audit(db, org.id, user_id, 'EMAIL_INBOUND', f'sender:{payload.sender}, count:{len(processed_items)}')
     return {
@@ -701,11 +794,19 @@ def invoice_detail(invoice_id: int, authorization: str | None = Header(None), db
 
 @router.patch('/invoices/{invoice_id}')
 def update_invoice(invoice_id: int, body: InvoiceUpdate, authorization: str | None = Header(None), db: Session = Depends(get_db)):
+    """Update invoice fields including supplier_name and customer_name."""
     u, m = current_context(db, authorization)
     require_role(m, 'owner', 'admin', 'member')
     i = db.query(Invoice).filter_by(id=invoice_id, organization_id=m.organization_id).first()
-    if not i: raise HTTPException(404, 'Invoice not found')
-    for k, v in body.model_dump(exclude_none=True).items(): setattr(i, k, v)
+    if not i:
+        raise HTTPException(404, 'Invoice not found')
+    updates = body.model_dump(exclude_none=True)
+    if 'supplier_name' in updates and 'vendor_name' not in updates:
+        updates['vendor_name'] = updates.pop('supplier_name')
+    else:
+        updates.pop('supplier_name', None)
+    for k, v in updates.items():
+        setattr(i, k, v)
     if i.status == 'PROCESSED' and abs(float(i.validation_difference or 0)) > 0.01:
         i.status = 'NEEDS_REVIEW'
     db.commit()

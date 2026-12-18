@@ -48,10 +48,11 @@ class Invoice(Base):
     __tablename__='invoices'
     id: Mapped[int]=mapped_column(primary_key=True)
     organization_id: Mapped[int]=mapped_column(ForeignKey('organizations.id'),index=True)
-    document_id: Mapped[int]=mapped_column(ForeignKey('documents.id'),index=True)
+    document_id: Mapped[int]=mapped_column(ForeignKey('documents.id',ondelete='CASCADE'),index=True)
     vendor_id: Mapped[int|None]=mapped_column(ForeignKey('vendors.id'),nullable=True)
     invoice_number: Mapped[str|None]=mapped_column(String(120),index=True)
     vendor_name: Mapped[str|None]=mapped_column(String(200),index=True)
+    customer_name: Mapped[str|None]=mapped_column(String(200),nullable=True)
     invoice_date: Mapped[str|None]=mapped_column(String(30))
     due_date: Mapped[str|None]=mapped_column(String(30))
     subtotal: Mapped[float|None]=mapped_column(Numeric(14,2))
@@ -62,6 +63,8 @@ class Invoice(Base):
     status: Mapped[str]=mapped_column(String(40),default='NEEDS_REVIEW',index=True)
     confidence: Mapped[float]=mapped_column(Numeric(5,2),default=0)
     validation_difference: Mapped[float]=mapped_column(Numeric(14,2),default=0)
+    extraction_method: Mapped[str|None]=mapped_column(String(40),nullable=True)
+    uncertain_fields: Mapped[str|None]=mapped_column(Text,nullable=True)
     duplicate: Mapped[bool]=mapped_column(Boolean,default=False)
     created_at: Mapped[datetime]=mapped_column(DateTime,default=datetime.utcnow)
 
@@ -77,7 +80,7 @@ class InvoiceItem(Base):
 class ProcessingJob(Base):
     __tablename__='processing_jobs'
     id: Mapped[int]=mapped_column(primary_key=True)
-    document_id: Mapped[int]=mapped_column(ForeignKey('documents.id'),index=True)
+    document_id: Mapped[int]=mapped_column(ForeignKey('documents.id',ondelete='CASCADE'),index=True)
     status: Mapped[str]=mapped_column(String(40),default='QUEUED')
     stage: Mapped[str]=mapped_column(String(60),default='UPLOADED')
     error_message: Mapped[str|None]=mapped_column(Text)
@@ -87,7 +90,7 @@ class ProcessingJob(Base):
 class ValidationResult(Base):
     __tablename__='validation_results'
     id: Mapped[int]=mapped_column(primary_key=True)
-    invoice_id: Mapped[int]=mapped_column(ForeignKey('invoices.id'),index=True)
+    invoice_id: Mapped[int]=mapped_column(ForeignKey('invoices.id',ondelete='CASCADE'),index=True)
     valid: Mapped[bool]=mapped_column(Boolean,default=False)
     difference: Mapped[float]=mapped_column(Numeric(14,2),default=0)
     message: Mapped[str]=mapped_column(Text)

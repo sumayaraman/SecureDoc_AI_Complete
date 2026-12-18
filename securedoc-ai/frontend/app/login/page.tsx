@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';import {useRouter} from 'next/navigation';import Link from 'next/link';import {ShieldCheck} from 'lucide-react';import {api} from '../../lib/api';
 export default function Login(){
-  const [email,setEmail]=useState('demo@securedoc.local'),[password,setPassword]=useState('Demo@123456'),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const r=useRouter();
   async function submit(e:any){
     e.preventDefault();
@@ -52,7 +52,7 @@ export default function Login(){
           New here? <Link className="font-semibold text-indigo-600" href="/register">Create an account</Link>
         </p>
         <div className="mt-5 rounded-xl bg-slate-50 p-3 text-xs text-slate-500">
-          Demo login: demo@securedoc.local / Demo@123456
+          Use your registered organization email and password to sign in.
         </div>
       </form>
     </main>

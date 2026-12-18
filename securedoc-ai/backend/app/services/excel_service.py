@@ -358,20 +358,18 @@ def extract_excel_invoice_data(file_path: str, filename: str) -> Dict[str, Any]:
 
     full_text = '\n'.join(flat_lines)
 
-    # 1. Invoice Number
-    invoice_number = ''
-    # Check cell-by-cell first for exact labeled cell
+    # 1. Invoice Number (never invent filename)
+    invoice_number: Optional[str] = None
+    uncertain_fields: List[str] = []
     for r in grid[:25]:
         for c_idx, cell in enumerate(r):
             raw_val = clean_cell_str(cell)
             cs = raw_val.lower().strip()
             if any(k == cs or cs.startswith(k) for k in ['invoice no', 'invoice #', 'invoice number', 'inv no', 'inv #', 'bill no', 'bill number']):
-                # Check if value is in same cell e.g. "Invoice Number: INV-2026-001"
                 m_same = re.search(r'(?:invoice\s*(?:no\.?|number|#)?|inv\s*(?:no\.?|#)?|bill\s*no\.?)\s*[:#|–-]\s*([A-Za-z0-9/_-]{3,})', raw_val, re.I)
                 if m_same and m_same.group(1).lower() not in ('date', 'due', 'number', 'no'):
                     invoice_number = m_same.group(1).strip()
                     break
-                # Check next column
                 if c_idx + 1 < len(r) and r[c_idx + 1] is not None:
                     val = clean_cell_str(r[c_idx + 1])
                     if val and len(val) >= 2 and val.lower() not in ('date', 'due', 'number', 'no'):
@@ -386,41 +384,46 @@ def extract_excel_invoice_data(file_path: str, filename: str) -> Dict[str, Any]:
             candidate = m.group(1).strip()
             if candidate.lower() not in ('date', 'details', 'number', 'no'):
                 invoice_number = candidate
+    if not invoice_number:
+        uncertain_fields.append('invoice_number')
 
-    # 2. Dates
-    invoice_date = ''
-    due_date = ''
+    # 2. Dates (never invent today's date)
+    invoice_date: Optional[str] = None
+    due_date: Optional[str] = None
     for r in grid:
         for c_idx, cell in enumerate(r):
             cs = clean_cell_str(cell).lower()
             if any(k in cs for k in ['invoice date', 'date of invoice', 'issue date', 'bill date']):
                 if c_idx + 1 < len(r) and r[c_idx + 1] is not None:
                     d_str = clean_cell_str(r[c_idx + 1])
-                    if d_str: invoice_date = d_str
+                    if d_str:
+                        invoice_date = d_str
             elif any(k in cs for k in ['due date', 'payment due']):
                 if c_idx + 1 < len(r) and r[c_idx + 1] is not None:
                     d_str = clean_cell_str(r[c_idx + 1])
-                    if d_str: due_date = d_str
+                    if d_str:
+                        due_date = d_str
 
     if not invoice_date:
         m = re.search(r'(?:date)\s*[:#|–-]?\s*(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})', full_text, re.I)
-        if m: invoice_date = m.group(1)
+        if m:
+            invoice_date = m.group(1)
     if not invoice_date:
-        invoice_date = datetime.date.today().isoformat()
+        uncertain_fields.append('invoice_date')
 
-    # 3. Vendor Name & Details
-    vendor_name = ''
-    vendor_email = ''
-    vendor_phone = ''
+    # 3. Vendor / Supplier Name & Details (never invent 'Unknown Vendor')
+    vendor_name: Optional[str] = None
+    vendor_email: Optional[str] = None
+    vendor_phone: Optional[str] = None
 
-    # Check email / phone regex in sheet
     m_email = re.search(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b', full_text)
-    if m_email: vendor_email = m_email.group(0)
+    if m_email:
+        vendor_email = m_email.group(0)
 
     m_phone = re.search(r'(?:\+?\d{1,3}[-.\s]?)?\(?\d{3,4}\)?[-.\s]?\d{3,4}[-.\s]?\d{3,4}', full_text)
-    if m_phone: vendor_phone = m_phone.group(0)
+    if m_phone:
+        vendor_phone = m_phone.group(0)
 
-    # Check vendor label
     for r in grid[:15]:
         for c_idx, cell in enumerate(r):
             cs = clean_cell_str(cell).lower()
@@ -430,41 +433,49 @@ def extract_excel_invoice_data(file_path: str, filename: str) -> Dict[str, Any]:
                     if v and len(v) > 2:
                         vendor_name = v
                         break
+        if vendor_name:
+            break
 
     if not vendor_name:
-        # Top-left cell often contains company name
         for r in grid[:4]:
             first_val = clean_cell_str(r[0]) if r and r[0] is not None else ''
             if first_val and len(first_val) > 2 and not any(k in first_val.lower() for k in ['invoice', 'bill to', 'date', 'page']):
                 vendor_name = first_val
+                uncertain_fields.append('supplier_name')
                 break
-
     if not vendor_name:
-        vendor_name = 'Unknown Vendor'
+        uncertain_fields.append('supplier_name')
 
     # 4. Customer Name (Bill To)
-    customer_name = ''
+    customer_name: Optional[str] = None
     for r in grid[:15]:
         for c_idx, cell in enumerate(r):
             cs = clean_cell_str(cell).lower()
             if any(k in cs for k in ['bill to', 'billed to', 'customer', 'client:']):
                 if c_idx + 1 < len(r) and r[c_idx + 1] is not None:
                     c_val = clean_cell_str(r[c_idx + 1])
-                    if c_val: customer_name = c_val; break
-                # Sometimes customer name is directly on next row
+                    if c_val:
+                        customer_name = c_val
+                        break
                 row_idx = grid.index(r)
                 if row_idx + 1 < len(grid) and grid[row_idx + 1][c_idx] is not None:
                     next_val = clean_cell_str(grid[row_idx + 1][c_idx])
                     if next_val and not customer_name:
-                        customer_name = next_val; break
+                        customer_name = next_val
+                        break
+        if customer_name:
+            break
+    if not customer_name:
+        uncertain_fields.append('customer_name')
 
     # 5. PO Number
-    po_number = ''
+    po_number: Optional[str] = None
     m_po = re.search(r'(?:po\s*(?:number|no|#)?|purchase\s*order)\s*[:#|–-]?\s*([A-Za-z0-9/_-]{2,})', full_text, re.I)
-    if m_po: po_number = m_po.group(1).strip()
+    if m_po:
+        po_number = m_po.group(1).strip()
 
-    # 6. Currency
-    currency = 'BDT'
+    # 6. Currency (never invent default currency)
+    currency: Optional[str] = None
     if re.search(r'৳|\bBDT\b', full_text, re.I):
         currency = 'BDT'
     elif re.search(r'\$|\bUSD\b', full_text, re.I):
@@ -473,50 +484,58 @@ def extract_excel_invoice_data(file_path: str, filename: str) -> Dict[str, Any]:
         currency = 'EUR'
     elif re.search(r'£|\bGBP\b', full_text, re.I):
         currency = 'GBP'
+    else:
+        uncertain_fields.append('currency')
 
-    # 7. Financial Totals (Subtotal, Discount, Tax, Shipping, Total)
-    subtotal = 0.0
-    discount = 0.0
-    tax = 0.0
-    shipping = 0.0
-    total = 0.0
+    # 7. Financial Totals (None when absent, never 0.0)
+    subtotal: Optional[float] = None
+    discount: Optional[float] = None
+    tax: Optional[float] = None
+    shipping: Optional[float] = None
+    total: Optional[float] = None
 
-    # Scan bottom section or rightmost cells for labels
     for r in grid:
         for c_idx, cell in enumerate(r):
             cs = clean_cell_str(cell).lower()
             if any(k in cs for k in ['subtotal', 'sub total', 'net amount']):
                 val = parse_number(r[c_idx + 1] if c_idx + 1 < len(r) else None)
-                if val is not None: subtotal = val
+                if val is not None:
+                    subtotal = val
             elif any(k in cs for k in ['discount', 'rebate']):
                 val = parse_number(r[c_idx + 1] if c_idx + 1 < len(r) else None)
-                if val is not None: discount = val
+                if val is not None:
+                    discount = val
             elif any(k in cs for k in ['tax', 'vat', 'gst']) and not any(k in cs for k in ['tax invoice', 'vat reg', 'tax id']):
                 val = parse_number(r[c_idx + 1] if c_idx + 1 < len(r) else None)
-                if val is not None: tax = val
+                if val is not None:
+                    tax = val
             elif any(k in cs for k in ['shipping', 'freight', 'delivery']):
                 val = parse_number(r[c_idx + 1] if c_idx + 1 < len(r) else None)
-                if val is not None: shipping = val
-            elif any(k in cs for k in ['grand total', 'total amount', 'total due', 'amount due', 'balance due', 'total:']):
-                val = parse_number(r[c_idx + 1] if c_idx + 1 < len(r) else None)
-                if val is not None: total = val
+                if val is not None:
+                    shipping = val
+            elif any(k in cs for k in ['grand total', 'total amount', 'total due', 'amount due', 'balance due', 'total:', 'total']):
+                if cs.strip() in ('total', 'total:') or any(k in cs for k in ['grand total', 'total amount', 'total due', 'amount due', 'balance due', 'total:']):
+                    val = parse_number(r[c_idx + 1] if c_idx + 1 < len(r) else None)
+                    if val is not None:
+                        total = val
 
-    # If subtotal missing from cell, compute from line items
-    if items and subtotal == 0.0:
-        subtotal = round(sum(i['total'] for i in items), 2)
+    if subtotal is None:
+        uncertain_fields.append('subtotal')
+    if tax is None:
+        uncertain_fields.append('tax')
+    if total is None:
+        uncertain_fields.append('total')
 
-    # If total missing, calculate standard formula
-    if total == 0.0 and subtotal > 0.0:
-        total = round(subtotal - discount + tax + shipping, 2)
-
-    confidence = 95.0 if (vendor_name and total > 0.0 and invoice_number) else 80.0
+    core_present = sum(1 for v in (vendor_name, invoice_number, invoice_date, total, currency) if v is not None)
+    confidence = round(min(98.0, 25.0 + core_present * 14.0 + (5.0 if items else 0.0)), 1)
 
     return {
         'is_supported': True,
         'status': 'PROCESSED',
         'document_type': 'invoice',
         'sheet_name': sheet_name,
-        'invoice_number': invoice_number or filename.rsplit('.', 1)[0],
+        'invoice_number': invoice_number,
+        'supplier_name': vendor_name,
         'vendor_name': vendor_name,
         'vendor_email': vendor_email,
         'vendor_phone': vendor_phone,
@@ -532,5 +551,7 @@ def extract_excel_invoice_data(file_path: str, filename: str) -> Dict[str, Any]:
         'total': total,
         'items': items,
         'confidence': confidence,
+        'uncertain_fields': sorted(set(uncertain_fields)),
+        'extraction_method': 'excel_parser',
         'full_text': full_text
     }

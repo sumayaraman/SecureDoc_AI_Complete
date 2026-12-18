@@ -655,7 +655,7 @@ export default function Upload() {
 
                             {showItemsMap[item.id] && (
                               <div className="mt-3 space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-100 text-xs">
-                                {item.result.items.map((it, idx) => (
+                                {item.result.items.map((it: any, idx: number) => (
                                   <div key={idx} className="flex justify-between items-center py-1 border-b border-slate-200/50 last:border-none">
                                     <span className="font-medium text-slate-700">{it.description} × {it.quantity}</span>
                                     <span className="font-bold text-slate-900">
@@ -702,7 +702,7 @@ export default function Upload() {
                           <p className="font-bold text-amber-800">Why this invoice requires attention:</p>
                           {item.result.review_reasons && item.result.review_reasons.length > 0 ? (
                             <ul className="list-disc list-inside space-y-1 text-amber-800">
-                              {item.result.review_reasons.map((reason, idx) => (
+                              {item.result.review_reasons.map((reason: string, idx: number) => (
                                 <li key={idx}>{reason}</li>
                               ))}
                             </ul>

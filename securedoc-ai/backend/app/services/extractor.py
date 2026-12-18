@@ -102,20 +102,20 @@ def ocr_image_document(path:str,is_pdf:bool=False)->str:
     except Exception:
         return ''
 
-def money(text:str, labels:list[str]):
+def money(text: str, labels: list[str]) -> float | None:
+    """Extract the last monetary value matching any of the given field labels, or None if absent."""
     for label in labels:
-        # Search for money with currency symbol or label prefix
-        matches = list(re.finditer(rf'\b{re.escape(label)}\b\s*[:#|–-]?\s*(?:৳|BDT|USD|\$|EUR|€)?\s*([0-9][0-9,]*(?:\.\d+)?)', text, re.I))
+        matches = list(re.finditer(rf'\b{re.escape(label)}\b\s*[:#|–-]?\s*(?:৳|BDT|USD|\$|EUR|€|£|GBP)?\s*([0-9][0-9,]*(?:\.\d+)?)', text, re.I))
         if matches:
-            # Pick the last occurrence (especially in multi-page documents where grand total is on final page)
             last_match = matches[-1]
             try:
                 return float(last_match.group(1).replace(',', ''))
             except Exception:
                 pass
-    return 0.0
+    return None
 
 def classify_document(text: str, filename: str) -> dict:
+    """Classify extracted text and filename to determine whether the document is a supported invoice or receipt."""
     combined = f'{filename}\n{text}'.lower()
     cv_signals = ['curriculum vitae', 'resume', 'work experience', 'education', 'skills', 
                   'employment history', 'personal profile', 'academic background', 'publications', 'references available']
@@ -131,7 +131,7 @@ def classify_document(text: str, filename: str) -> dict:
     ]
     invoice_matches = sum(1 for s in invoice_signals if s in combined)
     receipt_matches = sum(1 for s in receipt_signals if s in combined)
-    has_money = bool(re.search(r'(?:৳|bdt|usd|\$|eur|€|total)\s*[:#-]?\s*[0-9]+(?:\.[0-9]+)?', combined, re.I))
+    has_money = bool(re.search(r'(?:৳|bdt|usd|\$|eur|€|£|gbp|total)\s*[:#-]?\s*[0-9]+(?:\.[0-9]+)?', combined, re.I))
 
     if cv_matches >= 2 and invoice_matches == 0 and receipt_matches == 0:
         return {'is_supported': False, 'doc_type': 'resume', 'reason': 'Detected as a Resume / CV, not an invoice or receipt.'}
@@ -141,7 +141,7 @@ def classify_document(text: str, filename: str) -> dict:
         return {'is_supported': True, 'doc_type': 'receipt', 'confidence': min(90.0, 50.0 + receipt_matches * 15.0)}
     if has_money and any(k in combined for k in ['vendor', 'supplier', 'date', 'total', 'item', 'price', 'qty', 'tax']):
         return {'is_supported': True, 'doc_type': 'invoice', 'confidence': 60.0}
-    if any(k in filename.lower() for k in ['invoice', 'bill', 'receipt', 'inv_', 'rec_', 'sheet', 'billing', 'expense', 'order', 'sales']):
+    if any(k in filename.lower() for k in ['invoice', 'receipt', 'inv_']) and has_money:
         return {'is_supported': True, 'doc_type': 'invoice', 'confidence': 50.0}
     return {'is_supported': False, 'doc_type': 'unsupported', 'reason': "We couldn't identify this file as a supported invoice or receipt."}
 
@@ -215,66 +215,115 @@ def extract_simple_items(lines: list[str]) -> list[dict]:
                 items.append({'description': desc, 'quantity': qty, 'unit_price': price, 'total': tot})
     return items
 
-def parse_invoice(text:str,filename:str)->dict:
-    clean=' '.join(text.split()); lines=[x.strip() for x in text.splitlines() if x.strip()]
-    
-    # 1. Vendor Extraction (Top of document / Page 1)
-    vendor=''
+def parse_invoice(text: str, filename: str) -> dict:
+    """Parse structured invoice fields from raw text without inventing missing values."""
+    clean = ' '.join(text.split())
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    uncertain_fields: list[str] = []
+
+    # 1. Supplier / Vendor extraction (never invent 'Unknown Vendor' or generic headers)
+    supplier: str | None = None
     for line in lines[:25]:
-        m=re.search(r'^(?:vendor|supplier|seller|from)\s*[:#|–-]\s*([^|#\n]+)$',line,re.I)
+        m = re.search(r'^(?:vendor|supplier|seller|from)\s*[:#|–-]\s*([^|#\n]+)$', line, re.I)
         if m:
-            vendor=m.group(1).strip()
-            break
-    if not vendor:
-        m=re.search(r'(?:vendor|supplier|seller|from)\s*[:#|–-]\s*([A-Za-z0-9 &.,_-]{2,80})',clean,re.I)
-        if m: vendor=m.group(1).strip()
-    if not vendor:
-        for line in lines[:10]:
-            if not any(h in line.lower() for h in ['invoice', 'sheet', 'date', 'total', 'bill to', 'tax', 'page', '---']):
-                vendor=line.split('|')[0].strip()[:120]
-                if vendor and len(vendor) > 2:
+            candidate = m.group(1).strip()[:200]
+            if candidate and candidate.lower() not in ('invoice', 'tax invoice', 'receipt', 'bill'):
+                supplier = candidate
+                break
+    if not supplier:
+        m = re.search(r'(?:vendor|supplier|seller)\s*[:#|–-]\s*([A-Za-z0-9 &.,_-]{2,80})', clean, re.I)
+        if m:
+            supplier = m.group(1).strip()[:200]
+    if not supplier:
+        for line in lines[:8]:
+            low = line.lower()
+            if not any(h in low for h in ['invoice', 'sheet', 'date', 'total', 'bill to', 'billed to', 'customer', 'tax', 'page', '---', 'qty', 'description']):
+                cand = line.split('|')[0].strip()[:120]
+                if cand and len(cand) > 2 and not re.match(r'^[\d\W]+$', cand):
+                    supplier = cand
+                    uncertain_fields.append('supplier_name')
                     break
-    if not vendor: vendor=lines[0][:120] if lines else 'Unknown Vendor'
+    if not supplier:
+        uncertain_fields.append('supplier_name')
 
-    # 2. Invoice Number Extraction
-    num=''
-    m=re.search(r'invoice\s*(?:number|no\.?|#)\s*[:#|–-]?\s*([A-Za-z0-9/_-]{2,})',clean,re.I)
-    if m:
-        num=m.group(1).strip()
+    # 2. Customer Name extraction
+    customer: str | None = None
+    for idx, line in enumerate(lines[:35]):
+        m = re.search(r'^(?:bill\s*to|billed\s*to|customer(?:\s*name)?|sold\s*to|client)\s*[:#|–-]?\s*(.*)$', line, re.I)
+        if m:
+            cand = m.group(1).strip().split('|')[0].strip()[:200]
+            if cand and len(cand) > 1 and cand.lower() not in ('to', ':'):
+                customer = cand
+                break
+            elif idx + 1 < len(lines):
+                nxt = lines[idx + 1].split('|')[0].strip()[:200]
+                if nxt and not any(k in nxt.lower() for k in ['invoice', 'date', 'subtotal', 'description']):
+                    customer = nxt
+                    break
+    if not customer:
+        uncertain_fields.append('customer_name')
+
+    # 3. Invoice Number extraction (never invent filename)
+    num: str | None = None
+    m = re.search(r'invoice\s*(?:number|no\.?|#)\s*[:#|–-]?\s*([A-Za-z0-9/_-]{2,})', clean, re.I)
+    if m and m.group(1).lower() not in ('date', 'due', 'number', 'no'):
+        num = m.group(1).strip()
     else:
-        m=re.search(r'invoice\s*[:#|–-]\s*([A-Za-z0-9/_-]{2,})',clean,re.I)
-        if m: num=m.group(1).strip()
+        m = re.search(r'(?:inv\.?\s*(?:no\.?|#)|invoice)\s*[:#|–-]\s*([A-Za-z0-9/_-]{2,})', clean, re.I)
+        if m and m.group(1).lower() not in ('date', 'due', 'number', 'no'):
+            num = m.group(1).strip()
+    if not num:
+        uncertain_fields.append('invoice_number')
 
-    # 3. Invoice Date & Due Date
-    date=''
-    m=re.search(r'(?:invoice\s*date|date)\s*[:#|–-]?\s*(\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4})',clean,re.I)
-    if m:date=m.group(1)
+    # 4. Dates (never invent today's date)
+    inv_date: str | None = None
+    m = re.search(r'(?:invoice\s*date|issue\s*date|date)\s*[:#|–-]?\s*(\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4})', clean, re.I)
+    if m:
+        inv_date = m.group(1)
+    else:
+        uncertain_fields.append('invoice_date')
 
-    due_date=''
-    m=re.search(r'(?:due\s*date)\s*[:#|–-]?\s*(\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4})',clean,re.I)
-    if m:due_date=m.group(1)
+    due_date: str | None = None
+    m = re.search(r'(?:due\s*date|payment\s*due)\s*[:#|–-]?\s*(\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4})', clean, re.I)
+    if m:
+        due_date = m.group(1)
 
-    currency='BDT' if re.search(r'৳|\bBDT\b',clean,re.I) else 'USD' if re.search(r'\$|\bUSD\b',clean,re.I) else 'EUR' if re.search(r'€|\bEUR\b',clean,re.I) else 'BDT'
-    
-    # 4. Extract Multi-Page Line Items
+    # 5. Currency (never default to BDT/USD when absent)
+    currency: str | None = None
+    if re.search(r'৳|\bBDT\b', clean, re.I):
+        currency = 'BDT'
+    elif re.search(r'\$|\bUSD\b', clean, re.I):
+        currency = 'USD'
+    elif re.search(r'€|\bEUR\b', clean, re.I):
+        currency = 'EUR'
+    elif re.search(r'£|\bGBP\b', clean, re.I):
+        currency = 'GBP'
+    else:
+        uncertain_fields.append('currency')
+
+    # 6. Line items & totals (missing numerics stay None, never 0.0)
     items = extract_simple_items(lines)
-    
-    # 5. Extract Totals (with Multi-Page Final Summary Priority)
-    subtotal=money(clean,['final subtotal','grand subtotal','subtotal','sub total'])
-    discount=money(clean,['discount'])
-    tax=money(clean,['tax','vat','gst'])
-    total=money(clean,['grand total','total amount','total due','net payable','balance due','total'])
-    
-    if items and subtotal == 0:
-        subtotal = sum(i['total'] for i in items)
-    if total==0 and subtotal:
-        total=subtotal-discount+tax
-        
-    confidence = 88.0 if (vendor and total > 0 and num) else 75.0 if (total > 0) else 50.0
+    subtotal = money(clean, ['final subtotal', 'grand subtotal', 'subtotal', 'sub total'])
+    discount = money(clean, ['discount'])
+    tax = money(clean, ['tax', 'vat', 'gst'])
+    total = money(clean, ['grand total', 'total amount', 'total due', 'net payable', 'balance due', 'total'])
+
+    if subtotal is None:
+        uncertain_fields.append('subtotal')
+    if tax is None:
+        uncertain_fields.append('tax')
+    if total is None:
+        uncertain_fields.append('total')
+
+    core_present = sum(1 for v in (supplier, num, inv_date, total, currency) if v is not None)
+    confidence = round(min(95.0, 20.0 + core_present * 15.0 + (5.0 if items else 0.0)), 1)
+
     return {
-        'vendor_name': vendor,
-        'invoice_number': num or filename.rsplit('.',1)[0],
-        'invoice_date': date or datetime.utcnow().date().isoformat(),
+        'supplier_name': supplier,
+        'vendor_name': supplier,
+        'customer_name': customer,
+        'invoice_number': num,
+        'invoice_date': inv_date,
         'due_date': due_date,
         'subtotal': subtotal,
         'discount': discount,
@@ -282,5 +331,7 @@ def parse_invoice(text:str,filename:str)->dict:
         'total': total,
         'currency': currency,
         'items': items,
-        'confidence': confidence
+        'confidence': confidence,
+        'uncertain_fields': sorted(set(uncertain_fields)),
+        'extraction_method': 'rules',
     }
