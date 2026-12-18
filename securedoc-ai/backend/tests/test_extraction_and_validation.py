@@ -1,7 +1,7 @@
 import asyncio
 from decimal import Decimal
 
-from app.services.ai import AIService, chunk_text, merge_chunk_results
+from app.services.ai import AIService, build_chat_completions_url, chunk_text, merge_chunk_results, parse_llm_json
 from app.services.extractor import parse_invoice
 from app.services.validation import cross_verify_invoices, validate_invoice
 from tests.conftest import make_pdf_bytes, make_xlsx_bytes
@@ -154,3 +154,12 @@ def test_duplicate_detection_and_cross_verify(client, auth_headers):
         [{'description': 'Item', 'quantity': 1, 'total': 100}],
     )
     assert ok_cv['match'] is True
+
+
+def test_openai_url_normalization_and_json_parsing():
+    """Normalize AI_BASE_URL without doubling /chat/completions and parse fenced/wrapped LLM JSON."""
+    assert build_chat_completions_url('https://generativelanguage.googleapis.com/v1beta/openai/') == 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+    assert build_chat_completions_url('https://example.com/v1/chat/completions/') == 'https://example.com/v1/chat/completions'
+    parsed = parse_llm_json('Here is the result:\n```json\n{"invoice_number": "INV-9", "total": null}\n```')
+    assert parsed['invoice_number'] == 'INV-9'
+    assert parsed['total'] is None

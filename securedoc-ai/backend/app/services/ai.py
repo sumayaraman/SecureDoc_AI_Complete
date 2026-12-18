@@ -1,4 +1,4 @@
-import json, os
+import json, os, re
 from typing import Any, Protocol
 from app.services.extractor import parse_invoice
 
@@ -99,13 +99,44 @@ class RuleProvider:
         return res
 
 
+def build_chat_completions_url(base_url: str | None) -> str:
+    """Normalize an OpenAI-compatible base URL without duplicating /chat/completions."""
+    base = (base_url or 'https://api.openai.com/v1').strip().rstrip('/')
+    if not base:
+        base = 'https://api.openai.com/v1'
+    if base.endswith('/chat/completions'):
+        return base
+    return f'{base}/chat/completions'
+
+
+def parse_llm_json(content: str) -> dict[str, Any]:
+    """Extract and parse a JSON object from raw or markdown-fenced LLM output."""
+    cleaned = (content or '').strip()
+    if cleaned.startswith('```'):
+        cleaned = re.sub(r'^```(?:json)?\s*', '', cleaned, flags=re.I)
+        cleaned = re.sub(r'\s*```$', '', cleaned).strip()
+    try:
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+    start = cleaned.find('{')
+    end = cleaned.rfind('}')
+    if start != -1 and end > start:
+        parsed = json.loads(cleaned[start:end + 1])
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError('LLM response did not contain a valid JSON object')
+
+
 class OpenAICompatibleProvider:
     """LLM-based invoice extractor using OpenAI-compatible chat completions API with chunking."""
 
     async def _extract_chunk(self, chunk: str, filename: str, chunk_idx: int, total_chunks: int) -> dict[str, Any]:
         """Call OpenAI-compatible chat completion API for a single text chunk."""
         import httpx
-        base = os.getenv('AI_BASE_URL', 'https://api.openai.com/v1').rstrip('/')
+        endpoint = build_chat_completions_url(os.getenv('AI_BASE_URL'))
         key = os.getenv('AI_API_KEY', '')
         model = os.getenv('AI_MODEL', 'gpt-4o-mini')
         if not key:
@@ -121,11 +152,11 @@ class OpenAICompatibleProvider:
             ],
         }
         async with httpx.AsyncClient(timeout=90) as client:
-            r = await client.post(f'{base}/chat/completions', headers=headers, json=payload)
+            r = await client.post(endpoint, headers=headers, json=payload)
             r.raise_for_status()
             data = r.json()
-        content = data['choices'][0]['message']['content'].strip().replace('```json', '').replace('```', '').strip()
-        result = json.loads(content)
+        content = data['choices'][0]['message']['content']
+        result = parse_llm_json(content)
         result.setdefault('items', [])
         result.setdefault('uncertain_fields', [])
         result.setdefault('confidence', 0)
@@ -161,7 +192,7 @@ class OllamaProvider:
             r = await client.post(url, json=payload)
             r.raise_for_status()
             data = r.json()
-        result = json.loads(data['message']['content'])
+        result = parse_llm_json(data['message']['content'])
         result.setdefault('items', [])
         result.setdefault('uncertain_fields', [])
         result.setdefault('confidence', 0)

@@ -17,6 +17,7 @@ os.environ['STORAGE_DIR'] = str(_TEST_TMP / 'storage')
 os.environ['ENVIRONMENT'] = 'development'
 os.environ['EMAIL_INBOUND_SECRET'] = 'pytest-inbound-secret'
 os.environ['HF_HUB_DISABLE_XET'] = '1'
+os.environ['AI_PROVIDER'] = 'rules'
 
 from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
