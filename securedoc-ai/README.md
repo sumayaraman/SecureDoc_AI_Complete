@@ -1,20 +1,25 @@
 # SecureDoc AI — AI-Powered Document Intelligence System
 
+Walkthrough video: `<ADD LINK>`
+
+> **Repository Layout Note:** All application code lives inside the `securedoc-ai/` subfolder relative to the repository root (`securedoc-ai/backend`, `securedoc-ai/frontend`, `securedoc-ai/eval`, `securedoc-ai/docs`). All `cd securedoc-ai/...` commands below assume you start from the **repository root** (omit `securedoc-ai/` if you are already inside `securedoc-ai/`).
+
 SecureDoc AI is a multi-tenant full-stack document intelligence platform for ingesting invoices and business spreadsheets across **PDF** (digital & scanned), **JPG**, **PNG**, **TIFF** (single & multi-frame), **XLSX** (multi-sheet & formula-aware), **XLS** (legacy binary Excel), **CSV**, and **ZIP** archives. It extracts structured invoice metadata and line items without fabricating missing fields, validates line-item and total arithmetic, flags duplicate documents, supports PDF-to-PDF and PDF-to-Excel cross-verification, indexes content for both **keyword** and **semantic** vector search (`all-MiniLM-L6-v2`), and provides manual review, inline correction, and job retry workflows.
 
 ---
 
 ## Architecture Overview
 
-- **Backend (`backend/`)**: FastAPI, SQLAlchemy ORM (SQLite by default, PostgreSQL-compatible via `DATABASE_URL`), FastAPI `BackgroundTasks` worker, PyMuPDF (`fitz`), Pillow + NumPy OCR preprocessing, `pytesseract`, `openpyxl`, `xlrd`, `httpx` (OpenAI-compatible / Ollama LLM providers + explicit deterministic rule fallback), and `sentence-transformers` (`all-MiniLM-L6-v2`) embeddings.
-- **Frontend (`frontend/`)**: Next.js App Router (TypeScript + Tailwind CSS) featuring drag-and-drop multi-file & ZIP upload, live background job polling & retry, document queue, invoice inspection & inline correction, keyword/semantic search, cross-document verification, analytics, and exportable reports.
-- **Evaluation (`eval/`)**: Programmatic 30-document labeled synthetic dataset generator (`eval/generate_dataset.py`) and end-to-end evaluation harness (`eval/run_eval.py`) producing `eval/REPORT.md`.
+- **Backend (`securedoc-ai/backend/`)**: FastAPI, SQLAlchemy ORM (SQLite by default, PostgreSQL-compatible via `DATABASE_URL`), FastAPI `BackgroundTasks` worker, PyMuPDF (`fitz`), Pillow + NumPy OCR preprocessing, `pytesseract`, `openpyxl`, `xlrd`, `httpx` (OpenAI-compatible / Ollama LLM providers + explicit deterministic rule fallback), and `sentence-transformers` (`all-MiniLM-L6-v2`) embeddings.
+- **Frontend (`securedoc-ai/frontend/`)**: Next.js App Router (TypeScript + Tailwind CSS) featuring drag-and-drop multi-file & ZIP upload, live background job polling & retry, document queue, invoice inspection & inline correction, keyword/semantic search, cross-document verification, analytics, and exportable reports.
+- **Evaluation (`securedoc-ai/eval/`)**: Programmatic 30-document labeled synthetic dataset generator (`eval/generate_dataset.py`) and end-to-end evaluation harness (`eval/run_eval.py`) producing `eval/REPORT.md`.
 
 Detailed diagrams and prompt records:
 - [System Architecture](docs/architecture.md)
 - [Database Schema & ER Diagram](docs/database.md)
 - [System & Development Prompts](docs/prompts.md)
 - [Evaluation Report](eval/REPORT.md)
+- [Walkthrough Recording Script](docs/WALKTHROUGH_SCRIPT.md)
 
 ---
 
