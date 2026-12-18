@@ -1,19 +1,19 @@
-import os, hashlib, csv, io, re, uuid, zipfile, base64, json
+import os, hashlib, csv, io, re, uuid, zipfile, base64, json, asyncio
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Header, HTTPException, UploadFile, Query
 from fastapi.responses import StreamingResponse, FileResponse
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_, and_
-from app.database.db import get_db
+from app.database.db import get_db, SessionLocal
 from app.models.entities import *
 from app.security.auth import hash_password, verify_password, make_token, current_context, require_role
 from app.services.ai import AIService
 from app.services.extractor import extract_text, classify_document, CorruptedFileError
 from app.services.excel_service import extract_excel_invoice_data
-from app.services.validation import validate_invoice
+from app.services.validation import validate_invoice, cross_verify_invoices
 from app.services.erp_service import get_erp_payload, dispatch_erp_webhook
 from app.services.anomaly_service import analyze_invoice_anomalies
 from app.services.workflow_service import evaluate_approval_workflow
@@ -125,6 +125,13 @@ class Login(BaseModel):
 class AssistantQuery(BaseModel):
     question: str
 
+class InvoiceItemUpdate(BaseModel):
+    id: int | None = None
+    description: str
+    quantity: float = 1.0
+    unit_price: float = 0.0
+    total: float = 0.0
+
 class InvoiceUpdate(BaseModel):
     vendor_name: str | None = None
     supplier_name: str | None = None
@@ -138,6 +145,11 @@ class InvoiceUpdate(BaseModel):
     total: float | None = None
     currency: str | None = None
     status: str | None = None
+    items: list[InvoiceItemUpdate] | None = None
+
+class CrossVerifyRequest(BaseModel):
+    document_id_a: int
+    document_id_b: int
 
 class ReviewBody(BaseModel):
     approved: bool = True
@@ -235,19 +247,44 @@ def validate_result_payload(result):
     result['items'] = result.get('items') if isinstance(result.get('items'), list) else []
     return result
 
-async def process_single_invoice_data(
+def record_history(
+    db: Session,
+    doc_id: int,
+    job_id: int,
+    status: str,
+    stage: str,
+    progress: int,
+    message: str | None = None
+) -> None:
+    """Persist a processing job stage transition and append an immutable ProcessingHistory entry."""
+    job = db.get(ProcessingJob, job_id)
+    if job:
+        job.status = status
+        job.stage = stage
+        job.progress = progress
+    db.add(ProcessingHistory(
+        document_id=doc_id,
+        job_id=job_id,
+        status=status,
+        stage=stage,
+        progress=progress,
+        message=message
+    ))
+    db.commit()
+
+
+def create_queued_document(
     data: bytes | None,
     filename: str,
     mime_type: str,
     org_id: int,
-    user_id: int,
     db: Session,
     pre_saved: tuple[Path, str, str] | None = None
-) -> dict:
-    """Process a single uploaded document from memory bytes or pre-streamed disk path."""
+) -> tuple[Document, ProcessingJob]:
+    """Persist an uploaded file to disk and create Document + QUEUED ProcessingJob records."""
     suffix = Path(filename).suffix.lower()
     if pre_saved is not None:
-        path, key, digest = pre_saved
+        _, key, digest = pre_saved
     else:
         assert data is not None
         digest = hashlib.sha256(data).hexdigest()
@@ -256,43 +293,84 @@ async def process_single_invoice_data(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
 
-    is_spreadsheet = suffix in ('.xlsx', '.xls', '.csv')
-    initial_stage = 'READING_WORKBOOK' if is_spreadsheet else 'TEXT_EXTRACTION'
     doc = Document(
         organization_id=org_id,
         filename=filename,
         mime_type=mime_type or 'application/octet-stream',
         storage_key=key,
         file_hash=digest,
-        status='PROCESSING'
+        status='QUEUED'
     )
     db.add(doc)
     db.flush()
-    job = ProcessingJob(document_id=doc.id, status='PROCESSING', stage=initial_stage)
+    job = ProcessingJob(document_id=doc.id, status='QUEUED', stage='UPLOADED', progress=5)
     db.add(job)
-    db.commit()
+    db.flush()
+    record_history(db, doc.id, job.id, 'QUEUED', 'UPLOADED', 5, 'File uploaded and queued for processing')
+    return doc, job
+
+
+def run_background_job(doc_id: int, job_id: int, user_id: int, bind: Any = None) -> None:
+    """Thread-safe background worker entry point creating a fresh SQLAlchemy session."""
+    from sqlalchemy.orm import sessionmaker
+    factory = sessionmaker(bind=bind, autoflush=False, autocommit=False) if bind is not None else SessionLocal
+    db = factory()
+    try:
+        asyncio.run(execute_document_pipeline(doc_id, job_id, user_id, db))
+    finally:
+        db.close()
+
+
+async def execute_document_pipeline(doc_id: int, job_id: int, user_id: int, db: Session) -> dict:
+    """Execute extraction, classification, validation, duplicate detection, and DB updates for a queued document."""
+    doc = db.get(Document, doc_id)
+    job = db.get(ProcessingJob, job_id)
+    if not doc or not job:
+        return {'status': 'FAILED', 'message': 'Document or job record missing'}
+
+    path = safe_path(doc.storage_key)
+    filename = doc.filename
+    mime_type = doc.mime_type
+    org_id = doc.organization_id
+    digest = doc.file_hash
+    suffix = Path(filename).suffix.lower()
+    is_spreadsheet = suffix in ('.xlsx', '.xls', '.csv')
+
+    doc.status = 'PROCESSING'
+    record_history(
+        db, doc.id, job.id, 'PROCESSING',
+        'READING_WORKBOOK' if is_spreadsheet else 'TEXT_EXTRACTION',
+        15, 'Starting document processing'
+    )
+
+    # Remove any prior stale invoice for this document when reprocessing
+    prior_inv = db.query(Invoice).filter_by(document_id=doc.id).first()
+    if prior_inv:
+        db.delete(prior_inv)
+        db.commit()
 
     try:
         uncached_formulas: list[str] = []
         if is_spreadsheet:
-            job.stage = 'DETECTING_STRUCTURE'
-            db.commit()
+            record_history(db, doc.id, job.id, 'PROCESSING', 'DETECTING_STRUCTURE', 35, 'Parsing workbook sheets')
             excel_res = extract_excel_invoice_data(str(path), filename)
             if not excel_res.get('is_supported'):
-                doc.status = 'UNSUPPORTED' if excel_res.get('status') != 'FAILED' else 'FAILED'
-                job.stage = 'DOCUMENT_TYPE_DETECTION' if doc.status == 'UNSUPPORTED' else 'FILE_VALIDATION'
-                job.status = 'FAILED'
-                job.error_message = excel_res.get('message', "This spreadsheet could be opened successfully, but we couldn't identify it as an invoice.")
-                db.commit()
+                terminal = 'FAILED' if excel_res.get('status') == 'FAILED' else 'UNSUPPORTED'
+                stage = 'FILE_VALIDATION' if terminal == 'FAILED' else 'DOCUMENT_TYPE_DETECTION'
+                err_msg = excel_res.get('message', "This spreadsheet could be opened, but was not identified as an invoice.")
+                doc.status = terminal
+                job.error_message = err_msg
+                job.completed_at = datetime.utcnow()
+                record_history(db, doc.id, job.id, terminal, stage, 100, err_msg)
                 return {
-                    'status': doc.status,
+                    'status': terminal,
                     'document_id': doc.id,
                     'processing_job_id': job.id,
                     'id': doc.id,
                     'filename': doc.filename,
                     'document_type': excel_res.get('doc_type', 'unsupported_spreadsheet'),
-                    'message': job.error_message,
-                    'error': job.error_message if doc.status == 'FAILED' else None,
+                    'message': err_msg,
+                    'error': err_msg if terminal == 'FAILED' else None,
                     'details': excel_res.get('reason', ''),
                     'created_at': doc.created_at.isoformat()
                 }
@@ -303,21 +381,18 @@ async def process_single_invoice_data(
             doc.extracted_text = text
             db.commit()
         else:
-            job.stage = 'TEXT_EXTRACTION'
-            db.commit()
             text = extract_text(str(path), mime_type, filename)
             doc.extracted_text = text
             db.commit()
 
-            job.stage = 'DOCUMENT_TYPE_DETECTION'
-            db.commit()
+            record_history(db, doc.id, job.id, 'PROCESSING', 'DOCUMENT_TYPE_DETECTION', 40, 'Classifying extracted text')
             classification = classify_document(text, filename)
             if not classification.get('is_supported'):
+                err_msg = classification.get('reason', "This document could not be identified as an invoice or receipt.")
                 doc.status = 'UNSUPPORTED'
-                job.stage = 'DOCUMENT_TYPE_DETECTION'
-                job.status = 'FAILED'
-                job.error_message = classification.get('reason', "This document could not be identified as an invoice or receipt.")
-                db.commit()
+                job.error_message = err_msg
+                job.completed_at = datetime.utcnow()
+                record_history(db, doc.id, job.id, 'UNSUPPORTED', 'DOCUMENT_TYPE_DETECTION', 100, err_msg)
                 return {
                     'status': 'UNSUPPORTED',
                     'document_id': doc.id,
@@ -325,40 +400,33 @@ async def process_single_invoice_data(
                     'id': doc.id,
                     'filename': doc.filename,
                     'document_type': classification.get('doc_type', 'unsupported'),
-                    'message': job.error_message,
+                    'message': err_msg,
                     'created_at': doc.created_at.isoformat()
                 }
 
-            job.stage = 'AI_EXTRACTION'
-            db.commit()
+            record_history(db, doc.id, job.id, 'PROCESSING', 'AI_EXTRACTION', 60, 'Extracting structured fields')
             ai = AIService()
             raw_result = await ai.extract_invoice(text, filename)
             result = validate_result_payload(raw_result)
 
-        job.stage = 'VALIDATING_TOTALS'
-        db.commit()
-        subtotal = Decimal(str(result['subtotal'])) if result.get('subtotal') is not None else Decimal('0')
-        discount = Decimal(str(result['discount'])) if result.get('discount') is not None else Decimal('0')
-        tax = Decimal(str(result['tax'])) if result.get('tax') is not None else Decimal('0')
-        total = Decimal(str(result['total'])) if result.get('total') is not None else Decimal('0')
-
-        vr_data = validate_invoice(result.get('items', []), subtotal, discount, tax, total)
-        review_reasons = []
-        if not vr_data['valid']:
-            curr_lbl = result.get('currency') or ''
-            review_reasons.append(f"Calculation difference of {vr_data['difference']} {curr_lbl}".strip())
+        record_history(db, doc.id, job.id, 'PROCESSING', 'VALIDATING_TOTALS', 75, 'Running mathematical and field validation')
         supplier = result.get('supplier_name') or result.get('vendor_name')
-        if not supplier:
-            review_reasons.append("Supplier/Vendor name missing")
-        if not result.get('invoice_number'):
-            review_reasons.append("Invoice number missing")
-        if result.get('total') is None:
-            review_reasons.append("Total amount missing")
-        if uncached_formulas:
-            review_reasons.append(f"Spreadsheet contains {len(uncached_formulas)} uncached formula cell(s) requiring review")
-        if float(result.get('confidence') or 0) < 65:
-            review_reasons.append("Extraction confidence score is below review threshold")
-
+        vr_data = validate_invoice(
+            result.get('items', []),
+            result.get('subtotal'),
+            result.get('discount'),
+            result.get('tax'),
+            result.get('total'),
+            result.get('shipping'),
+            invoice_number=result.get('invoice_number'),
+            supplier_name=supplier,
+            invoice_date=result.get('invoice_date'),
+            currency=result.get('currency'),
+            confidence=float(result.get('confidence') or 0.0),
+            uncached_formulas=uncached_formulas,
+            check_required=True,
+        )
+        review_reasons = list(vr_data.get('errors') or [])
         inv_status = 'PROCESSED' if not review_reasons else 'NEEDS_REVIEW'
         uncertain_fields = result.get('uncertain_fields') or []
         extraction_method = result.get('extraction_method') or 'rules'
@@ -390,7 +458,8 @@ async def process_single_invoice_data(
             invoice_id=inv.id,
             valid=vr_data['valid'],
             difference=float(vr_data['difference']),
-            message=vr_data['message']
+            message=vr_data['message'],
+            errors=json.dumps(review_reasons)
         )
         db.add(vr)
 
@@ -398,15 +467,14 @@ async def process_single_invoice_data(
             db.add(InvoiceItem(
                 invoice_id=inv.id,
                 description=str(item_data.get('description', 'Item'))[:500],
-                quantity=float(item_data.get('quantity', 1)),
-                unit_price=float(item_data.get('unit_price', 0)),
-                total=float(item_data.get('total', 0))
+                quantity=float(item_data.get('quantity') or 1),
+                unit_price=float(item_data.get('unit_price') or 0),
+                total=float(item_data.get('total') or 0)
             ))
         db.commit()
 
-        # DUPLICATE DETECTION
-        job.stage = 'CHECKING_DUPLICATES'
-        db.commit()
+        # DUPLICATE DETECTION (File hash OR Invoice number + Supplier)
+        record_history(db, doc.id, job.id, 'PROCESSING', 'CHECKING_DUPLICATES', 90, 'Checking duplicate records')
         dup = None
 
         existing_doc = db.query(Document).filter(
@@ -424,34 +492,38 @@ async def process_single_invoice_data(
                 dup = existing_inv
 
         raw_inv_num = (inv.invoice_number or '').strip()
+        raw_supp = (inv.vendor_name or '').strip()
         if not dup and raw_inv_num and len(raw_inv_num) >= 3 and raw_inv_num.lower() not in ('unknown', 'n/a', 'none', 'null', 'undefined', 'no_invoice_num'):
-            existing_inv = db.query(Invoice).filter(
+            q_dup = db.query(Invoice).filter(
                 Invoice.organization_id == org_id,
-                Invoice.invoice_number == raw_inv_num,
+                func.lower(Invoice.invoice_number) == raw_inv_num.lower(),
                 Invoice.id != inv.id
-            ).first()
-            if existing_inv:
-                dup = existing_inv
+            )
+            if raw_supp:
+                dup = q_dup.filter(func.lower(Invoice.vendor_name) == raw_supp.lower()).first()
+            if not dup:
+                dup = q_dup.first()
 
         if dup:
             inv.duplicate = True
             inv.status = 'DUPLICATE'
+            review_reasons.append(f"Duplicate of existing invoice #{dup.invoice_number or dup.id}")
+            vr.errors = json.dumps(review_reasons)
+            vr.valid = False
+            vr.message = review_reasons[-1]
 
         items_serialized = [
             {'id': x.id, 'description': x.description, 'quantity': float(x.quantity), 'unit_price': float(x.unit_price), 'total': float(x.total)}
             for x in db.query(InvoiceItem).filter_by(invoice_id=inv.id).all()
         ]
 
-        # VENDOR INTELLIGENCE & ANOMALY DETECTION
         anomalies_list = analyze_invoice_anomalies(db, inv, items_serialized, text or '')
         has_critical = any(a.get('severity') == 'CRITICAL' for a in anomalies_list)
-        if has_critical:
+        if has_critical and inv.status != 'DUPLICATE':
             inv.status = 'NEEDS_REVIEW'
 
-        # APPROVAL HIERARCHY & WORKFLOW RULES
         workflow_data = evaluate_approval_workflow(db, inv, vr.valid, has_critical)
 
-        # ERP AUTO-SYNC IF APPROVED
         if inv.status == 'PROCESSED':
             auto_webhooks = db.query(WebhookEndpoint).filter_by(
                 organization_id=org_id, active=True, auto_sync=True
@@ -470,10 +542,10 @@ async def process_single_invoice_data(
                 ))
 
         doc.status = inv.status
-        job.stage = 'COMPLETED'
-        job.status = 'COMPLETED'
+        final_job_status = 'NEEDS_REVIEW' if inv.status == 'NEEDS_REVIEW' else 'COMPLETED'
         job.completed_at = datetime.utcnow()
-        db.add(Notification(organization_id=org_id, user_id=user_id, title='Invoice processed', message=f'{doc.filename} is ready for review.'))
+        record_history(db, doc.id, job.id, final_job_status, 'COMPLETED', 100, f'Invoice {inv.status}')
+        db.add(Notification(organization_id=org_id, user_id=user_id, title='Invoice processed', message=f'{doc.filename} finished with status {inv.status}.'))
         db.commit()
         audit(db, org_id, user_id, 'UPLOAD_PROCESS', f'invoice:{inv.id}')
 
@@ -485,7 +557,7 @@ async def process_single_invoice_data(
             'processing_job_id': job.id,
             'document_type': 'excel_invoice' if is_spreadsheet else 'invoice',
             'review_reasons': review_reasons,
-            'validation': {'valid': vr.valid, 'difference': float(vr.difference), 'message': vr.message},
+            'validation': {'valid': vr.valid, 'difference': float(vr.difference), 'message': vr.message, 'errors': review_reasons},
             'items': items_serialized,
             'duplicate': inv.duplicate,
             'duplicate_of': dup.id if dup else None,
@@ -497,17 +569,16 @@ async def process_single_invoice_data(
             'duplicate_date': dup.invoice_date if dup else None,
             'anomalies': anomalies_list,
             'workflow': workflow_data,
-            'processing': {'status': job.status, 'stage': job.stage, 'error': job.error_message}
+            'processing': {'status': job.status, 'stage': job.stage, 'progress': job.progress, 'error': job.error_message}
         }
     except CorruptedFileError as e:
         db.rollback()
-        doc = db.get(Document, doc.id)
-        job = db.get(ProcessingJob, job.id)
+        doc = db.get(Document, doc_id)
+        job = db.get(ProcessingJob, job_id)
         doc.status = 'FAILED'
-        job.status = 'FAILED'
-        job.stage = 'FILE_VALIDATION'
         job.error_message = str(e)[:500]
-        db.commit()
+        job.completed_at = datetime.utcnow()
+        record_history(db, doc.id, job.id, 'FAILED', 'FILE_VALIDATION', 100, str(e)[:200])
         return {
             'status': 'FAILED',
             'document_id': doc.id,
@@ -520,13 +591,12 @@ async def process_single_invoice_data(
         }
     except Exception as e:
         db.rollback()
-        doc = db.get(Document, doc.id)
-        job = db.get(ProcessingJob, job.id)
+        doc = db.get(Document, doc_id)
+        job = db.get(ProcessingJob, job_id)
         doc.status = 'FAILED'
-        job.status = 'FAILED'
-        job.stage = 'FAILED'
         job.error_message = str(e)[:500]
-        db.commit()
+        job.completed_at = datetime.utcnow()
+        record_history(db, doc.id, job.id, 'FAILED', 'FAILED', 100, str(e)[:200])
         return {
             'status': 'FAILED',
             'document_id': doc.id,
@@ -574,12 +644,18 @@ def me(authorization: str | None = Header(None), db: Session = Depends(get_db)):
 
 # UPLOAD ROUTE (SINGLE & ZIP/BATCH)
 @router.post('/documents/upload')
-async def upload(file: UploadFile = File(...), authorization: str | None = Header(None), db: Session = Depends(get_db)):
-    """Stream uploaded file to disk, validate format/magic-bytes, and process single or ZIP batch."""
+async def upload(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    authorization: str | None = Header(None),
+    db: Session = Depends(get_db)
+):
+    """Stream upload to disk, validate extension/MIME/magic bytes, enqueue background job(s), and return immediately."""
     u, m = current_context(db, authorization)
     require_role(m, 'owner', 'admin', 'member')
     suffix = validate_upload_file_meta(file.filename or 'document', file.content_type)
     saved_path, saved_key, digest, _ = await stream_upload_to_disk(file, suffix, m.organization_id)
+    bind = db.get_bind()
 
     # BATCH ZIP INTAKE
     if suffix == '.zip':
@@ -602,32 +678,41 @@ async def upload(file: UploadFile = File(...), authorization: str | None = Heade
                         raise HTTPException(413, 'Total uncompressed ZIP size exceeds 100 MB limit')
                     valid_infos.append((info, entry_suffix))
 
-                batch_results = []
+                batch_items = []
                 for info, entry_suffix in valid_infos:
                     entry_data = z.read(info.filename)
                     if not check_magic_bytes(entry_data, entry_suffix):
-                        batch_results.append({
+                        batch_items.append({
                             'status': 'FAILED',
                             'filename': Path(info.filename).name,
                             'message': 'File bytes do not match extension'
                         })
                         continue
-                    res = await process_single_invoice_data(
+                    mime_guess = 'application/pdf' if entry_suffix == '.pdf' else ('text/csv' if entry_suffix == '.csv' else 'application/octet-stream')
+                    doc, job = create_queued_document(
                         data=entry_data,
                         filename=Path(info.filename).name,
-                        mime_type='application/pdf' if entry_suffix == '.pdf' else 'application/octet-stream',
+                        mime_type=mime_guess,
                         org_id=m.organization_id,
-                        user_id=u.id,
                         db=db
                     )
-                    batch_results.append(res)
+                    background_tasks.add_task(run_background_job, doc.id, job.id, u.id, bind)
+                    batch_items.append({
+                        'status': 'QUEUED',
+                        'stage': 'UPLOADED',
+                        'progress': 5,
+                        'document_id': doc.id,
+                        'processing_job_id': job.id,
+                        'id': doc.id,
+                        'filename': doc.filename,
+                    })
                 saved_path.unlink(missing_ok=True)
                 return {
-                    'status': 'BATCH_COMPLETED',
+                    'status': 'BATCH_QUEUED',
                     'is_batch': True,
                     'filename': file.filename,
-                    'total_files': len(batch_results),
-                    'items': batch_results
+                    'total_files': len(batch_items),
+                    'items': batch_items
                 }
         except HTTPException:
             saved_path.unlink(missing_ok=True)
@@ -636,16 +721,79 @@ async def upload(file: UploadFile = File(...), authorization: str | None = Heade
             saved_path.unlink(missing_ok=True)
             raise HTTPException(400, f'Invalid or corrupted ZIP archive: {str(e)[:150]}')
 
-    # SINGLE DOCUMENT (already streamed to disk)
-    return await process_single_invoice_data(
+    # SINGLE DOCUMENT: queue and return immediately
+    doc, job = create_queued_document(
         data=None,
         filename=file.filename or 'document',
         mime_type=file.content_type or 'application/octet-stream',
         org_id=m.organization_id,
-        user_id=u.id,
         db=db,
         pre_saved=(saved_path, saved_key, digest)
     )
+    background_tasks.add_task(run_background_job, doc.id, job.id, u.id, bind)
+    return {
+        'status': 'QUEUED',
+        'stage': 'UPLOADED',
+        'progress': 5,
+        'document_id': doc.id,
+        'processing_job_id': job.id,
+        'id': doc.id,
+        'filename': doc.filename,
+        'created_at': doc.created_at.isoformat()
+    }
+
+
+@router.post('/documents/{document_id}/reprocess')
+def reprocess_document(
+    document_id: int,
+    background_tasks: BackgroundTasks,
+    authorization: str | None = Header(None),
+    db: Session = Depends(get_db)
+):
+    """Queue a stored document for reprocessing in the background worker."""
+    u, m = current_context(db, authorization)
+    require_role(m, 'owner', 'admin', 'member')
+    doc = db.query(Document).filter_by(id=document_id, organization_id=m.organization_id).first()
+    if not doc:
+        raise HTTPException(404, 'Document not found')
+    p = safe_path(doc.storage_key)
+    if not p.exists():
+        raise HTTPException(404, 'Stored document file not found on disk')
+
+    doc.status = 'QUEUED'
+    job = ProcessingJob(document_id=doc.id, status='QUEUED', stage='QUEUED', progress=5)
+    db.add(job)
+    db.flush()
+    record_history(db, doc.id, job.id, 'QUEUED', 'QUEUED', 5, 'Document queued for reprocessing')
+    background_tasks.add_task(run_background_job, doc.id, job.id, u.id, db.get_bind())
+    audit(db, m.organization_id, u.id, 'REPROCESS', f'document:{doc.id}')
+    return {
+        'status': 'QUEUED',
+        'stage': 'QUEUED',
+        'progress': 5,
+        'document_id': doc.id,
+        'processing_job_id': job.id,
+        'filename': doc.filename,
+    }
+
+
+@router.post('/processing-jobs/{job_id}/retry')
+def retry_processing_job(
+    job_id: int,
+    background_tasks: BackgroundTasks,
+    authorization: str | None = Header(None),
+    db: Session = Depends(get_db)
+):
+    """Retry a failed or completed processing job by enqueuing a fresh worker job."""
+    u, m = current_context(db, authorization)
+    require_role(m, 'owner', 'admin', 'member')
+    job = db.get(ProcessingJob, job_id)
+    if not job:
+        raise HTTPException(404, 'Job not found')
+    doc = db.query(Document).filter_by(id=job.document_id, organization_id=m.organization_id).first()
+    if not doc:
+        raise HTTPException(404, 'Document not found')
+    return reprocess_document(doc.id, background_tasks, authorization, db)
 
 
 # EMAIL INBOUND INTAKE
@@ -683,14 +831,14 @@ async def email_inbound(
             att_data = base64.b64decode(att.content_base64, validate=True)
             if len(att_data) > MAX or not check_magic_bytes(att_data, att_suffix):
                 raise ValueError('Invalid attachment size or file signature')
-            res = await process_single_invoice_data(
+            doc, job = create_queued_document(
                 data=att_data,
                 filename=att.filename,
                 mime_type=att.mime_type,
                 org_id=org.id,
-                user_id=user_id,
                 db=db
             )
+            res = await execute_document_pipeline(doc.id, job.id, user_id, db)
             processed_items.append(res)
         except Exception as e:
             processed_items.append({'filename': att.filename, 'status': 'FAILED', 'error': str(e)[:200]})
@@ -708,38 +856,52 @@ async def email_inbound(
 # DOCUMENT STATUS
 @router.get('/documents/{document_id}/status')
 def document_status(document_id: int, authorization: str | None = Header(None), db: Session = Depends(get_db)):
+    """Return current job progress, stage transitions, and extracted invoice/validation results."""
     u, m = current_context(db, authorization)
     doc = db.query(Document).filter_by(id=document_id, organization_id=m.organization_id).first()
     if not doc:
         raise HTTPException(404, 'Document not found')
     job = db.query(ProcessingJob).filter_by(document_id=doc.id).order_by(ProcessingJob.created_at.desc()).first()
     inv = db.query(Invoice).filter_by(document_id=doc.id).first()
+    history_rows = db.query(ProcessingHistory).filter_by(document_id=doc.id).order_by(ProcessingHistory.created_at.asc()).all()
 
     stage = job.stage if job else 'COMPLETED'
     job_status = job.status if job else doc.status
+    progress = job.progress if job else 100
     error_msg = job.error_message if job else None
 
     res = {
         'document_id': doc.id,
+        'processing_job_id': job.id if job else None,
         'id': inv.id if inv else doc.id,
         'invoice_id': inv.id if inv else None,
         'filename': doc.filename,
         'status': inv.status if inv else doc.status,
         'job_status': job_status,
         'stage': stage,
+        'progress': progress,
         'error': error_msg,
+        'history': [
+            {'status': h.status, 'stage': h.stage, 'progress': h.progress, 'message': h.message, 'created_at': h.created_at.isoformat()}
+            for h in history_rows
+        ],
         'created_at': doc.created_at.isoformat()
     }
 
     if inv:
         res.update(serialize_invoice(inv, doc))
-        res['document_type'] = 'excel_invoice' if doc.filename.endswith(('.xlsx', '.xls')) else 'invoice'
+        res['document_type'] = 'excel_invoice' if doc.filename.endswith(('.xlsx', '.xls', '.csv')) else 'invoice'
         vr = db.query(ValidationResult).filter_by(invoice_id=inv.id).first()
         items = db.query(InvoiceItem).filter_by(invoice_id=inv.id).all()
         wf = db.query(InvoiceWorkflow).filter_by(invoice_id=inv.id).first()
         anomalies = db.query(InvoiceAnomaly).filter_by(invoice_id=inv.id).all()
 
-        res['validation'] = {'valid': vr.valid, 'difference': float(vr.difference), 'message': vr.message} if vr else None
+        try:
+            vr_errors = json.loads(vr.errors) if vr and vr.errors else ([] if (vr and vr.valid) else ([vr.message] if vr else []))
+        except Exception:
+            vr_errors = [vr.message] if vr and not vr.valid else []
+        res['review_reasons'] = vr_errors
+        res['validation'] = {'valid': vr.valid, 'difference': float(vr.difference), 'message': vr.message, 'errors': vr_errors} if vr else None
         res['items'] = [{'id': x.id, 'description': x.description, 'quantity': float(x.quantity), 'unit_price': float(x.unit_price), 'total': float(x.total)} for x in items]
         res['anomalies'] = [{'id': a.id, 'anomaly_type': a.anomaly_type, 'severity': a.severity, 'title': a.title, 'description': a.description} for a in anomalies]
         res['workflow'] = {
@@ -830,9 +992,11 @@ def invoices(q: str | None = None, status: str | None = None, authorization: str
 
 @router.get('/invoices/{invoice_id}')
 def invoice_detail(invoice_id: int, authorization: str | None = Header(None), db: Session = Depends(get_db)):
+    """Fetch complete invoice details, validation errors, items, processing history, and correction history."""
     u, m = current_context(db, authorization)
     i = db.query(Invoice).filter_by(id=invoice_id, organization_id=m.organization_id).first()
-    if not i: raise HTTPException(404, 'Invoice not found')
+    if not i:
+        raise HTTPException(404, 'Invoice not found')
     d = db.get(Document, i.document_id)
     v = db.query(ValidationResult).filter_by(invoice_id=i.id).first()
     items = db.query(InvoiceItem).filter_by(invoice_id=i.id).all()
@@ -840,11 +1004,27 @@ def invoice_detail(invoice_id: int, authorization: str | None = Header(None), db
     wf = db.query(InvoiceWorkflow).filter_by(invoice_id=i.id).first()
     anomalies = db.query(InvoiceAnomaly).filter_by(invoice_id=i.id).all()
     syncs = db.query(ERPSync).filter_by(invoice_id=i.id).order_by(ERPSync.created_at.desc()).all()
+    corrections = db.query(CorrectionHistory).filter_by(invoice_id=i.id).order_by(CorrectionHistory.created_at.desc()).all()
+    history_rows = db.query(ProcessingHistory).filter_by(document_id=i.document_id).order_by(ProcessingHistory.created_at.asc()).all()
+
+    try:
+        vr_errors = json.loads(v.errors) if v and v.errors else ([] if (v and v.valid) else ([v.message] if v else []))
+    except Exception:
+        vr_errors = [v.message] if v and not v.valid else []
 
     return {
         **serialize_invoice(i, d),
-        'validation': {'valid': v.valid, 'difference': float(v.difference), 'message': v.message} if v else None,
+        'validation': {'valid': v.valid, 'difference': float(v.difference), 'message': v.message, 'errors': vr_errors} if v else None,
+        'review_reasons': vr_errors,
         'items': [{'id': x.id, 'description': x.description, 'quantity': float(x.quantity), 'unit_price': float(x.unit_price), 'total': float(x.total)} for x in items],
+        'correction_history': [
+            {'id': c.id, 'user_id': c.user_id, 'changes': json.loads(c.changes_json), 'created_at': c.created_at.isoformat()}
+            for c in corrections
+        ],
+        'processing_history': [
+            {'status': h.status, 'stage': h.stage, 'progress': h.progress, 'message': h.message, 'created_at': h.created_at.isoformat()}
+            for h in history_rows
+        ],
         'workflow': {
             'approval_tier': wf.approval_tier if wf else 'STANDARD',
             'auto_approved': wf.auto_approved if wf else False,
@@ -855,29 +1035,127 @@ def invoice_detail(invoice_id: int, authorization: str | None = Header(None), db
         },
         'anomalies': [{'id': a.id, 'anomaly_type': a.anomaly_type, 'severity': a.severity, 'title': a.title, 'description': a.description} for a in anomalies],
         'erp_syncs': [{'id': s.id, 'system': s.system, 'status': s.status, 'reference_id': s.reference_id, 'created_at': s.created_at.isoformat()} for s in syncs],
-        'processing': {'status': job.status, 'stage': job.stage, 'error': job.error_message} if job else None
+        'processing': {'status': job.status, 'stage': job.stage, 'progress': job.progress, 'error': job.error_message} if job else None
     }
+
 
 @router.patch('/invoices/{invoice_id}')
 def update_invoice(invoice_id: int, body: InvoiceUpdate, authorization: str | None = Header(None), db: Session = Depends(get_db)):
-    """Update invoice fields including supplier_name and customer_name."""
+    """Apply manual corrections to invoice headers/line items, re-run validation, and record correction history."""
     u, m = current_context(db, authorization)
     require_role(m, 'owner', 'admin', 'member')
     i = db.query(Invoice).filter_by(id=invoice_id, organization_id=m.organization_id).first()
     if not i:
         raise HTTPException(404, 'Invoice not found')
+
     updates = body.model_dump(exclude_none=True)
+    new_items = updates.pop('items', None)
     if 'supplier_name' in updates and 'vendor_name' not in updates:
         updates['vendor_name'] = updates.pop('supplier_name')
     else:
         updates.pop('supplier_name', None)
+
+    diff_log: dict[str, Any] = {}
     for k, v in updates.items():
-        setattr(i, k, v)
-    if i.status == 'PROCESSED' and abs(float(i.validation_difference or 0)) > 0.01:
-        i.status = 'NEEDS_REVIEW'
+        old_val = getattr(i, k, None)
+        if old_val != v:
+            diff_log[k] = {'from': float(old_val) if isinstance(old_val, Decimal) else old_val, 'to': v}
+            setattr(i, k, v)
+
+    if new_items is not None:
+        old_items = [
+            {'description': x.description, 'quantity': float(x.quantity), 'unit_price': float(x.unit_price), 'total': float(x.total)}
+            for x in db.query(InvoiceItem).filter_by(invoice_id=i.id).all()
+        ]
+        db.query(InvoiceItem).filter_by(invoice_id=i.id).delete()
+        for it in new_items:
+            db.add(InvoiceItem(
+                invoice_id=i.id,
+                description=str(it['description'])[:500],
+                quantity=float(it['quantity']),
+                unit_price=float(it['unit_price']),
+                total=float(it['total']),
+            ))
+        diff_log['items'] = {'from_count': len(old_items), 'to_count': len(new_items)}
+
+    db.flush()
+    current_items = [
+        {'description': x.description, 'quantity': float(x.quantity), 'unit_price': float(x.unit_price), 'total': float(x.total)}
+        for x in db.query(InvoiceItem).filter_by(invoice_id=i.id).all()
+    ]
+
+    vr_data = validate_invoice(
+        current_items,
+        i.subtotal,
+        i.discount,
+        i.tax,
+        i.total,
+        invoice_number=i.invoice_number,
+        supplier_name=i.vendor_name,
+        invoice_date=i.invoice_date,
+        currency=i.currency,
+        check_required=True,
+    )
+    i.validation_difference = float(vr_data['difference'])
+    vr = db.query(ValidationResult).filter_by(invoice_id=i.id).first()
+    if not vr:
+        vr = ValidationResult(invoice_id=i.id, valid=vr_data['valid'], difference=float(vr_data['difference']), message=vr_data['message'], errors=json.dumps(vr_data['errors']))
+        db.add(vr)
+    else:
+        vr.valid = vr_data['valid']
+        vr.difference = float(vr_data['difference'])
+        vr.message = vr_data['message']
+        vr.errors = json.dumps(vr_data['errors'])
+
+    if not i.duplicate:
+        i.status = 'PROCESSED' if vr_data['valid'] else 'NEEDS_REVIEW'
+    doc = db.get(Document, i.document_id)
+    if doc:
+        doc.status = i.status
+
+    if diff_log:
+        db.add(CorrectionHistory(
+            invoice_id=i.id,
+            organization_id=m.organization_id,
+            user_id=u.id,
+            changes_json=json.dumps(diff_log)
+        ))
+
     db.commit()
     audit(db, m.organization_id, u.id, 'UPDATE', f'invoice:{i.id}')
-    return serialize_invoice(i, db.get(Document, i.document_id))
+    return invoice_detail(i.id, authorization, db)
+
+
+@router.post('/invoices/cross-verify')
+def cross_verify(body: CrossVerifyRequest, authorization: str | None = Header(None), db: Session = Depends(get_db)):
+    """Cross-verify two organization documents (PDF-PDF or PDF-Excel) and return mismatches."""
+    u, m = current_context(db, authorization)
+    doc_a = db.query(Document).filter_by(id=body.document_id_a, organization_id=m.organization_id).first()
+    doc_b = db.query(Document).filter_by(id=body.document_id_b, organization_id=m.organization_id).first()
+    if not doc_a or not doc_b:
+        raise HTTPException(404, 'One or both documents not found')
+    inv_a = db.query(Invoice).filter_by(document_id=doc_a.id).first()
+    inv_b = db.query(Invoice).filter_by(document_id=doc_b.id).first()
+    if not inv_a or not inv_b:
+        raise HTTPException(400, 'Both documents must have extracted invoice data before cross-verification')
+
+    items_a = [
+        {'description': x.description, 'quantity': float(x.quantity), 'unit_price': float(x.unit_price), 'total': float(x.total)}
+        for x in db.query(InvoiceItem).filter_by(invoice_id=inv_a.id).all()
+    ]
+    items_b = [
+        {'description': x.description, 'quantity': float(x.quantity), 'unit_price': float(x.unit_price), 'total': float(x.total)}
+        for x in db.query(InvoiceItem).filter_by(invoice_id=inv_b.id).all()
+    ]
+
+    return cross_verify_invoices(
+        {'id': doc_a.id, 'filename': doc_a.filename, 'status': doc_a.status},
+        serialize_invoice(inv_a, doc_a),
+        items_a,
+        {'id': doc_b.id, 'filename': doc_b.filename, 'status': doc_b.status},
+        serialize_invoice(inv_b, doc_b),
+        items_b,
+    )
 
 @router.post('/invoices/{invoice_id}/review')
 def review_invoice(invoice_id: int, body: ReviewBody, authorization: str | None = Header(None), db: Session = Depends(get_db)):

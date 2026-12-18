@@ -83,9 +83,21 @@ class ProcessingJob(Base):
     document_id: Mapped[int]=mapped_column(ForeignKey('documents.id',ondelete='CASCADE'),index=True)
     status: Mapped[str]=mapped_column(String(40),default='QUEUED')
     stage: Mapped[str]=mapped_column(String(60),default='UPLOADED')
+    progress: Mapped[int]=mapped_column(Integer,default=0)
     error_message: Mapped[str|None]=mapped_column(Text)
     created_at: Mapped[datetime]=mapped_column(DateTime,default=datetime.utcnow)
     completed_at: Mapped[datetime|None]=mapped_column(DateTime)
+
+class ProcessingHistory(Base):
+    __tablename__='processing_history'
+    id: Mapped[int]=mapped_column(primary_key=True)
+    document_id: Mapped[int]=mapped_column(ForeignKey('documents.id',ondelete='CASCADE'),index=True)
+    job_id: Mapped[int|None]=mapped_column(ForeignKey('processing_jobs.id',ondelete='CASCADE'),nullable=True,index=True)
+    status: Mapped[str]=mapped_column(String(40))
+    stage: Mapped[str]=mapped_column(String(60))
+    progress: Mapped[int]=mapped_column(Integer,default=0)
+    message: Mapped[str|None]=mapped_column(Text,nullable=True)
+    created_at: Mapped[datetime]=mapped_column(DateTime,default=datetime.utcnow)
 
 class ValidationResult(Base):
     __tablename__='validation_results'
@@ -94,6 +106,16 @@ class ValidationResult(Base):
     valid: Mapped[bool]=mapped_column(Boolean,default=False)
     difference: Mapped[float]=mapped_column(Numeric(14,2),default=0)
     message: Mapped[str]=mapped_column(Text)
+    errors: Mapped[str|None]=mapped_column(Text,nullable=True)
+
+class CorrectionHistory(Base):
+    __tablename__='correction_history'
+    id: Mapped[int]=mapped_column(primary_key=True)
+    invoice_id: Mapped[int]=mapped_column(ForeignKey('invoices.id',ondelete='CASCADE'),index=True)
+    organization_id: Mapped[int]=mapped_column(ForeignKey('organizations.id'),index=True)
+    user_id: Mapped[int]=mapped_column(ForeignKey('users.id'),index=True)
+    changes_json: Mapped[str]=mapped_column(Text)
+    created_at: Mapped[datetime]=mapped_column(DateTime,default=datetime.utcnow)
 
 class AuditLog(Base):
     __tablename__='audit_logs'
