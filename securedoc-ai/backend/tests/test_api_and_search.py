@@ -148,3 +148,61 @@ def test_error_sanitization_hides_paths_and_tracebacks(client, auth_headers):
     assert job_st['status'] == 'FAILED'
     job_blob = f"{job_st.get('error') or ''} {job_st.get('history')}"
     assert 'Traceback' not in job_blob and r'C:\secret' not in job_blob
+
+
+def test_assistant_spending_sums_per_currency_without_bdt_default(client):
+    """Assistant spending query must group by actual currency and separate null-currency invoices without BDT fallback."""
+    reg = client.post(
+        '/api/auth/register',
+        json={
+            'name': 'Currency Tester',
+            'email': 'currency_assist@example.com',
+            'password': 'Password123!',
+            'organization_name': 'Currency Org',
+        },
+    )
+    assert reg.status_code == 200
+    hdr = {'Authorization': f"Bearer {reg.json()['token']}"}
+
+    eur_pdf = make_pdf_bytes([[
+        'Vendor: EuroCloud GmbH',
+        'Invoice #: EUR-101',
+        'Date: 2026-11-01',
+        'Hosting | 1 | €400.00 | €400.00',
+        'Subtotal: €400.00',
+        'Tax: €40.00',
+        'Grand Total: €440.00',
+    ]])
+    usd_pdf = make_pdf_bytes([[
+        'Vendor: USVendor LLC',
+        'Invoice #: USD-202',
+        'Date: 2026-11-02',
+        'Support | 1 | $150.00 | $150.00',
+        'Subtotal: $150.00',
+        'Tax: $15.00',
+        'Grand Total: $165.00',
+    ]])
+    null_curr_pdf = make_pdf_bytes([[
+        'Vendor: NoCurrVendor',
+        'Invoice #: NC-303',
+        'Date: 2026-11-03',
+        'Grand Total: 75.00',
+    ]])
+
+    for fname, data in [('eur.pdf', eur_pdf), ('usd.pdf', usd_pdf), ('nc.pdf', null_curr_pdf)]:
+        up = client.post('/api/documents/upload', headers=hdr, files={'file': (fname, data, 'application/pdf')})
+        assert up.status_code == 200
+
+    res = client.post('/api/assistant/query', headers=hdr, json={'question': 'How much total spending?'})
+    assert res.status_code == 200
+    ans = res.json()['answer']
+    assert 'BDT' not in ans
+    assert 'EUR 440.00' in ans
+    assert 'USD 165.00' in ans
+    assert 'null currency' in ans and '75.00' in ans
+
+    res_vendor = client.post('/api/assistant/query', headers=hdr, json={'question': 'How much spent with NoCurrVendor?'})
+    assert res_vendor.status_code == 200
+    ans_v = res_vendor.json()['answer']
+    assert 'BDT' not in ans_v
+    assert 'null currency' in ans_v and '75.00' in ans_v

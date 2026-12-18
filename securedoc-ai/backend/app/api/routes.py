@@ -1426,7 +1426,7 @@ def assistant(body: AssistantQuery, authorization: str | None = Header(None), db
     q = body.question.lower().strip()
     invq = db.query(Invoice).filter_by(organization_id=m.organization_id)
     sources = []
-    if 'pending' in q or 'review' in q:
+    if re.search(r'\b(pending|review)\b', q):
         query = invq.filter(Invoice.status.in_(['NEEDS_REVIEW', 'DUPLICATE']))
         answer = f'There are {query.count()} invoices needing review.'
         sources = [x.id for x in query.limit(10).all()]
@@ -1447,9 +1447,30 @@ def assistant(body: AssistantQuery, authorization: str | None = Header(None), db
                 vendor = i[0]
                 break
         query = invq.filter(Invoice.vendor_name == vendor) if vendor else invq
-        amount = float(query.with_entities(func.coalesce(func.sum(Invoice.total), 0)).scalar() or 0)
-        answer = f'Total spending{f" with {vendor}" if vendor else ""} is {amount:,.2f} BDT.'
-        sources = [x.id for x in query.order_by(Invoice.created_at.desc()).limit(10).all()]
+        matching = query.order_by(Invoice.created_at.desc()).all()
+        currency_totals: dict[str, float] = {}
+        missing_currency_count = 0
+        missing_currency_sum = 0.0
+        for inv in matching:
+            if inv.total is None:
+                continue
+            curr = (inv.currency or '').strip().upper()
+            if curr:
+                currency_totals[curr] = currency_totals.get(curr, 0.0) + float(inv.total)
+            else:
+                missing_currency_count += 1
+                missing_currency_sum += float(inv.total)
+        scope_label = f' with {vendor}' if vendor else ''
+        if currency_totals:
+            totals_str = '; '.join(f'{curr} {amt:,.2f}' for curr, amt in sorted(currency_totals.items()))
+            answer = f'Total spending{scope_label}: {totals_str}.'
+            if missing_currency_count:
+                answer += f' Excluded {missing_currency_count} invoice(s) with null currency (unconverted sum: {missing_currency_sum:,.2f}).'
+        elif missing_currency_count:
+            answer = f'No invoices with a known currency were found{f" for {vendor}" if vendor else ""}; {missing_currency_count} invoice(s) have null currency (unconverted sum: {missing_currency_sum:,.2f}).'
+        else:
+            answer = f'There is no spending data yet{f" for {vendor}" if vendor else ""}.'
+        sources = [x.id for x in matching[:10]]
     elif 'count' in q or 'how many invoice' in q:
         answer = f'There are {invq.count()} invoices in your workspace.'
         sources = [x.id for x in invq.order_by(Invoice.created_at.desc()).limit(10).all()]
