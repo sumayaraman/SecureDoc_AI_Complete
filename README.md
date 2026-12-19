@@ -1,6 +1,6 @@
 ﻿# AI-Powered Document Intelligence System (SecureDoc AI)
 
-Walkthrough video: <ADD LINK>
+Walkthrough video: https://youtu.be/17ZlcjraiNw
 
 The full documentation (setup, environment variables, architecture, database schema, prompts, evaluation report, known limitations and AI-assistance disclosure) is in [securedoc-ai/README.md](securedoc-ai/README.md).
 
