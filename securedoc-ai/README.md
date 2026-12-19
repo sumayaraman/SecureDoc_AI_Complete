@@ -1,6 +1,6 @@
 # SecureDoc AI — AI-Powered Document Intelligence System
 
-Walkthrough video: `<ADD LINK>`
+Walkthrough video: https://youtu.be/17ZlcjraiNw
 
 > **Repository Layout Note:** All application code lives inside the `securedoc-ai/` subfolder relative to the repository root (`securedoc-ai/backend`, `securedoc-ai/frontend`, `securedoc-ai/eval`, `securedoc-ai/docs`). All `cd securedoc-ai/...` commands below assume you start from the **repository root** (omit `securedoc-ai/` if you are already inside `securedoc-ai/`).
 
@@ -142,13 +142,13 @@ cd securedoc-ai/backend
 
 Results are written to [eval/REPORT.md](eval/REPORT.md) (baseline pre-OCR report archived at [eval/REPORT_before_ocr.md](eval/REPORT_before_ocr.md)).
 
-### Latest Measured Results (Tesseract 5.4.0 — Rules vs. `gemini-3.5-flash-lite`, `2026-12-18`)
+### Latest Measured Results (Tesseract 5.4.0 — Rules vs. gemini-3.5-flash-lite, 2026-12-18)
 
-- **Automated Backend Suite (`pytest -v`)**: `15 passed` (`117.05s`; unit OCR/LLM calls mocked where appropriate)
+- **Automated Backend Suite (`pytest -v`)**: `16 passed` (61.40s; unit OCR/LLM calls mocked where appropriate)
 - **Production Frontend Build (`npm run build`)**: `0` errors across all 16 Next.js routes
-- **30-Document Synthetic Evaluation (`eval/run_eval.py`, `Tesseract 5.4.0`)**:
+- **30-Document Synthetic Evaluation (`eval/run_eval.py`, Tesseract 5.4.0)**:
   - **Rules (`AI_PROVIDER=rules`)**: `96.7%` non-`FAILED` (`29/30`), `3.3%` `FAILED` (`1/30`), `80.0%` expected-status match (`24/30`), latency `p50 = 163.63 ms`, `p95 = 658.99 ms`, `mean = 3651.45 ms`, line-item match `88.0%` (`22/25`), `supplier_name` `84.0%` (`21/25`), hallucination rate `9.1%` (`1/11` absent GT fields)
-  - **LLM (`openai_compatible` / `gemini-3.5-flash-lite`)**: `96.7%` non-`FAILED` (`29/30`), `3.3%` `FAILED` (`1/30`), `80.0%` expected-status match (`24/30`), latency `p50 = 1066.5 ms`, `p95 = 5038.17 ms`, `mean = 2620.24 ms`, line-item match `92.0%` (`23/25`), `supplier_name` `88.0%` (`22/25`), `currency` `88.0%` (`22/25`), **hallucination rate `0.0%` (`0/11` absent GT fields)**, `17` LLM calls (`14` `openai_compatible`, `3` HTTP/provider fallbacks to `rules_fallback`, `0` invalid JSON)
+  - **LLM (`openai_compatible` / `gemini-3.5-flash-lite`)**: `96.7%` non-`FAILED` (`29/30`), `3.3%` `FAILED` (`1/30`), `80.0%` expected-status match (`24/30`), latency `p50 = 1066.5 ms`, `p95 = 5038.17 ms`, `mean = 2620.24 ms`, line-item match `92.0%` (`23/25`), `supplier_name` `88.0%` (`22/25`), `currency` `88.0%` (`22/25`), hallucination rate `0.0%` (`0/11` absent GT fields), `17` LLM calls (`14` openai_compatible, `3` HTTP/provider fallbacks to `rules_fallback`, `0` invalid JSON)
 
 ---
 
@@ -176,12 +176,13 @@ Results are written to [eval/REPORT.md](eval/REPORT.md) (baseline pre-OCR report
 - **Synthetic & Small Evaluation Dataset (30 docs):** All 30 test documents in `eval/` are programmatically generated synthetic fixtures (ReportLab PDFs, Pillow PNG/TIFF, OpenPyXL XLSX, XLWT XLS, CSV); real-world noisy vendor layouts and handwriting are not represented.
 - **Why 3 Tiny-Bitmap Scans Became `UNSUPPORTED`:** Under real Tesseract OCR, `scan_noisy_01.png`, `scan_noisy_02.png`, and `scan_single_01.tiff` (rendered with Pillow's tiny default bitmap font plus rotation/Gaussian blur) produced heavily degraded OCR strings lacking enough intact invoice keywords for `classify_document()`, so they were conservatively rejected as `UNSUPPORTED` rather than fabricating fields (`scan_noisy_03.png`, `scan_noisy_04.png`, and `scan_multiframe_02.tiff` extracted partial invoice data and routed to `NEEDS_REVIEW`).
 - **Status Exact Match Is `80.0%`, Not `96.7%`:** `96.7%` (`29/30`) measures only the non-`FAILED` processing success rate (up from `76.7%` / `23/30` before Tesseract). The expected-status exact-match rate (`actual_status == expected_status`) is `80.0%` (`24/30`) in both runs.
-- **Provider & Model Used per Run:** `eval/REPORT_before_ocr.md` ran with `AI_PROVIDER=rules` without Tesseract (`76.7%` non-`FAILED`); `eval/REPORT.md` compares `AI_PROVIDER=rules` (`supplier_name` `21/25 = 84.0%`, `1/11` hallucinated absent field) against `AI_PROVIDER=openai_compatible` (`AI_MODEL=gemini-3.5-flash-lite`, `supplier_name` `22/25 = 88.0%`, `line_item_count_match` `23/25 = 92.0%`, `0/11` hallucinations across `17` LLM calls with `3` `rules_fallback` events and `0` invalid JSON responses), both using `Tesseract OCR 5.4.0` and `all-MiniLM-L6-v2` embeddings. During the LLM evaluation run, `3` PDFs (`pdf_multipage_01.pdf`, `pdf_multipage_02.pdf`, `pdf_mismatch_01.pdf`) also logged a Windows PyTorch `DefaultCPUAllocator: not enough memory` error during post-extraction embedding indexing.
+- **Provider & Model Used per Run:** `eval/REPORT_before_ocr.md` ran with `AI_PROVIDER=rules` without Tesseract (`76.7%` non-`FAILED`); `eval/REPORT.md` compares `AI_PROVIDER=rules` (`supplier_name` `21/25 = 84.0%`, `1/11` hallucinated absent field) against `AI_PROVIDER=openai_compatible` (`AI_MODEL=gemini-3.5-flash-lite`, `supplier_name` `22/25 = 88.0%`, `line_item_count_match` `23/25 = 92.0%`, `0/11` hallucinations across `17` LLM calls with `3` `rules_fallback` events and `0` invalid JSON responses), both using Tesseract OCR 5.4.0 and `all-MiniLM-L6-v2` embeddings. During the LLM evaluation run, 3 PDFs (`pdf_multipage_01.pdf`, `pdf_multipage_02.pdf`, `pdf_mismatch_01.pdf`) also logged a Windows PyTorch `DefaultCPUAllocator: not enough memory` error during post-extraction embedding indexing.
 - **Tesseract OCR System Dependency:** Live OCR for scanned PDFs, PNG, JPG, and TIFF files requires the `tesseract` binary (`TESSERACT_CMD`, `PATH`, or default Windows install folders); without it, scanned documents explicitly return `FAILED`.
 - **Assistant Endpoint Is Keyword-Based, Not RAG:** `/api/assistant/query` (`/assistant`) routes queries via SQL summaries and keyword matching rather than RAG over `document_embeddings`.
 - **Auth Uses HMAC Tokens, Not `PyJWT`:** `app/security/auth.py` signs compact HMAC-SHA256 base64 tokens rather than standard `PyJWT` tokens despite `PyJWT` appearing in `requirements.txt`.
 - **In-Process Rate Limiter & Background Worker:** Rate limiting uses process-local memory and background jobs execute via FastAPI `BackgroundTasks` rather than a distributed queue.
-- **Scale:** A 1000-page **digital text** PDF (`0.52 MB`, `2000` line items) was verified end-to-end via `eval/stress_test.py` (`AI_PROVIDER=rules`: `3.52 s`, `283.95 pages/sec`, `135.18 MB` peak RSS, `/health` max `188.73 ms`, final status `NEEDS_REVIEW`). A **1000-page scanned PDF (OCR on every page) was not tested** and would be substantially slower and more CPU/memory-intensive. `MAX_UPLOAD_MB` (default `50`) must still be raised for files over `50 MB`.
+- **Scale:** A 1000-page digital text PDF (`0.52 MB`, `2000` line items) was verified end-to-end via `eval/stress_test.py` (`AI_PROVIDER=rules`: `3.52 s`, `283.95 pages/sec`, `135.18 MB` peak RSS, `/health` max `188.73 ms`, final status `NEEDS_REVIEW`). A 1000-page scanned PDF (OCR on every page) was not tested and would be substantially slower and more CPU/memory-intensive. `MAX_UPLOAD_MB` (default `50`) must still be raised for files over `50 MB`.
+- **Deployment:** The application was demonstrated locally (see the walkthrough video); it is not deployed to a live host.
 
 ---
 
